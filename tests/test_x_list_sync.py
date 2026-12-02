@@ -237,3 +237,22 @@ def test_new_list_member_keeps_its_page_visit_until_the_gap_is_filled(monkeypatc
     accounts.mark_x_visited(["a"])
     assert accounts.list_members(cfg) == {"a"}
     assert "a" not in accounts.x_plan(cfg, None, now.isoformat(), limit=11)[0]
+
+
+def test_rotation_gap_note_counts_only_accounts_outside_the_list(monkeypatch):
+    """한 바퀴 경고는 리스트에 없는 계정만 센다: 리스트 멤버는 계정 페이지로 메우기 전이어도 새 글은 리스트로 받는다.
+    2026-12-02: 멤버까지 세서 「157개, 10일」로 떴다."""
+    rotating = [f"r{i}" for i in range(100)]
+    _watch(monkeypatch, ["fixed1"] + rotating)
+    cfg = _cfg()
+    accounts.list_todo(cfg, None, "popme")
+    for h in rotating[:90]:
+        accounts.mark_list(cfg, h, "added")  # 넣기만 하고 계정 페이지로 아직 안 메움
+    _list_seen(3)
+    gaps = []
+    accounts.x_plan(cfg, None, datetime.now(timezone.utc).isoformat(), limit=11, gaps=gaps)
+    assert not any("한 바퀴" in g for g in gaps)  # 리스트 밖 10개 → 하루
+    _list_seen(60)  # 리스트를 이틀 넘게 못 봤으면 멤버도 계정 페이지로만 받는다 → 다시 센다
+    gaps = []
+    accounts.x_plan(cfg, None, datetime.now(timezone.utc).isoformat(), limit=11, gaps=gaps)
+    assert any("100개" in g and "한 바퀴" in g for g in gaps)

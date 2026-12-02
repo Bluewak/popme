@@ -64,10 +64,14 @@ def x_plan(cfg, db, since, limit=X_VISIT_LIMIT, gaps=None):
     # 다 들어가도 계정별로 어디까지 볼지는 계산한다: 리스트로 계정이 빠져 남은 계정이 한 번에 다 들어가게 되면
     # 며칠 못 본 계정도 since까지만 보고 그 사이 글을 놓쳤다 (Codex 리뷰 #61)
     pick = sorted(rotating, key=lambda h: seen.get(h.lower(), ""))[:room]
-    lap = -(-len(rotating) // room)  # 하루 한 번 모을 때 한 바퀴 날수
+    # 한 바퀴가 길어 글이 빠지는 건 리스트에 없는 계정뿐: 리스트 멤버는 계정 페이지로 메우기 전이어도 새 글은 리스트로 받고,
+    # 한 번 메우면 돌아가며 보기에서 빠진다. 예전엔 멤버까지 세서 「157개, 10일」로 부풀었다 (2026-12-02)
+    listed = list_members(cfg, everyone=True)
+    outside = [h for h in rotating if h.lower() not in listed]
+    lap = -(-len(outside) // room)  # 하루 한 번 모을 때 한 바퀴 날수
     if gaps is not None and lap > X_LOOKBACK.days:
-        gaps.append(f"돌아가며 보는 X 계정이 {len(rotating)}개라 한 바퀴에 {lap}일쯤 걸려요. "
-                    f"{X_LOOKBACK.days}일보다 오래된 사이 글은 빠져요 (발굴 계정 정리를 권해요)")
+        gaps.append(f"리스트에 없어 돌아가며 보는 X 계정이 {len(outside)}개라 한 바퀴에 {lap}일쯤 걸려요. "
+                    f"{X_LOOKBACK.days}일보다 오래된 사이 글은 빠져요")
     late = 0
     floor = datetime.now(timezone.utc) - X_LOOKBACK
     s = datetime.fromisoformat(since)
@@ -105,11 +109,12 @@ def _save_list_state(s):
         log.warning("X 리스트 기록 저장 실패", exc_info=True)
 
 
-def list_members(cfg):
+def list_members(cfg, everyone=False):
     """계정 페이지 대신 리스트로 받는 계정(소문자) — 리스트를 LIST_FRESH 안에 정상으로 봤을 때만. 아니면 빈 집합
     (리스트를 못 읽는 동안 그 계정들을 계정 페이지로라도 보게).
     리스트에 넣은 뒤 계정 페이지를 한 번 더 본 계정만: 리스트는 넣은 다음 읽기부터 이어 받으므로, 지난번 계정 페이지와 그 사이
-    (돌아가며 보기라 며칠일 수 있다)는 계정 페이지로 메워야 한다. 계정 페이지는 리스트보다 먼저 보므로 그 뒤로는 끊기지 않는다 (Codex 리뷰 #61)."""
+    (돌아가며 보기라 며칠일 수 있다)는 계정 페이지로 메워야 한다. 계정 페이지는 리스트보다 먼저 보므로 그 뒤로는 끊기지 않는다 (Codex 리뷰 #61).
+    everyone=True면 계정 페이지로 메우기 전인 멤버까지 — 새 글은 이미 리스트로 받는 계정들."""
     from popme.collectors.x import list_id
     lid = list_id(cfg.get("x", {}).get("list_url"))
     if not lid:
@@ -127,7 +132,7 @@ def list_members(cfg):
             return datetime.fromisoformat(visits[h]) >= datetime.fromisoformat(joined)
         except (KeyError, TypeError, ValueError):
             return False
-    return {h for h, joined in _list_state(lid)["members"].items() if caught_up(h, joined)}
+    return {h for h, joined in _list_state(lid)["members"].items() if everyone or caught_up(h, joined)}
 
 
 def watch_sources(cfg, db):
@@ -241,6 +246,16 @@ def mark_list(cfg, handle, result):
         today = now.strftime("%Y-%m-%d")
         s["added"] = {today: s["added"].get(today, 0) + 1}  # 오늘 것만 남긴다 (넣기·빼기 합)
     _save_list_state(s)
+
+
+def list_seen(cfg):
+    """X 리스트를 마지막으로 정상으로 본 시각 (UTC datetime). 리스트가 없거나 본 적 없으면 None."""
+    from popme.collectors.x import list_id
+    lid = list_id(cfg.get("x", {}).get("list_url"))
+    try:
+        return datetime.fromisoformat(_visits().get(f"list:{lid}") or "") if lid else None
+    except ValueError:
+        return None
 
 
 def list_since(cfg, since):

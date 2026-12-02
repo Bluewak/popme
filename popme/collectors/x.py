@@ -400,26 +400,46 @@ def collect(ctx, cfg, accounts, progress=lambda s: None, since=None, users=None,
                 raise RuntimeError("X에서 연속으로 글을 못 찾았어요. X 응답 구조가 바뀐 것 같아요 "
                                    f"(로그에 받은 API 이름 기록: {', '.join(sorted(ops_seen))[:120]})")
             page.wait_for_timeout(random.uniform(4000, 9000))
-        lid = list_id(xcfg.get("list_url"))
-        if lid:
-            progress("X 리스트 수집 중")
-            before = len(out)
-            start = list_since or since
-            got, complete, reached, pages = _visit_list(page, f"https://x.com/i/lists/{lid}", f"{VIA_X_LIST}{lid}", start,
-                                                        out, ops_seen, users, list_meta)
-            # 끝까지 못 내려갔어도 깊이 읽었으면(글이 많았을 뿐) 본 것으로 남기고, 빠진 구간은 경고로 알린다.
-            # 예전엔 남기지 않았다(Codex 리뷰 #61) — 그러면 다음 기준 시각이 그대로라 날마다 더 멀어져 다시는 닿지 못했고,
-            # 48시간 뒤 리스트 계정 전부가 계정 페이지 돌아가며 보기로 돌아갔다 (2026-11-23~26: 152개, 한 바퀴 10일).
-            # 더 불러와지지 않아 얕게 끝났으면(429·화면 구조 변경) 남기지 않는다 — 계속 그러면 48시간 뒤 계정 페이지로 돌아가게
-            deep = pages >= LIST_DEEP
-            if got and (complete or deep) and visited is not None:
-                visited.append(f"{VIA_X_LIST}{lid}")
-            if got and not complete and gaps is not None:
-                gaps.append(f"X 리스트를 {_local(reached)}까지만 내려가서 {_local(start)}~그 사이 글은 빠졌어요" if deep else
-                            f"X 리스트가 더 불러와지지 않아 {_local(reached)}까지만 받았어요 "
-                            "(이틀 넘게 이러면 계정 페이지로 돌아가며 봐요)")
-            if on_batch and len(out) > before:
-                on_batch(out[before:])
+        _read_list(page, xcfg, list_since or since, out, ops_seen, users, list_meta, visited, gaps, on_batch, progress)
+    finally:
+        page.close()
+    return out
+
+
+def _read_list(page, xcfg, start, out, ops_seen, users, list_meta, visited, gaps, on_batch, progress):
+    """[x] list_url의 리스트를 start(UTC ISO)까지 읽는다. collect의 끝과 collect_list(낮에 리스트만)가 같이 쓴다."""
+    lid = list_id(xcfg.get("list_url"))
+    if not lid:
+        return
+    progress("X 리스트 수집 중")
+    before = len(out)
+    got, complete, reached, pages = _visit_list(page, f"https://x.com/i/lists/{lid}", f"{VIA_X_LIST}{lid}", start,
+                                                out, ops_seen, users, list_meta)
+    # 끝까지 못 내려갔어도 깊이 읽었으면(글이 많았을 뿐) 본 것으로 남기고, 빠진 구간은 수집 상태로 알린다.
+    # 예전엔 남기지 않았다(Codex 리뷰 #61) — 그러면 다음 기준 시각이 그대로라 날마다 더 멀어져 다시는 닿지 못했고,
+    # 48시간 뒤 리스트 계정 전부가 계정 페이지 돌아가며 보기로 돌아갔다 (2026-11-23~26: 152개, 한 바퀴 10일).
+    # 더 불러와지지 않아 얕게 끝났으면(429·화면 구조 변경) 남기지 않는다 — 계속 그러면 48시간 뒤 계정 페이지로 돌아가게
+    deep = pages >= LIST_DEEP
+    if got and (complete or deep) and visited is not None:
+        visited.append(f"{VIA_X_LIST}{lid}")
+    if got and not complete and gaps is not None:
+        gaps.append(f"X 리스트를 {_local(reached)}까지만 내려가서 {_local(start)}~그 사이 글은 빠졌어요" if deep else
+                    f"X 리스트가 더 불러와지지 않아 {_local(reached)}까지만 받았어요 "
+                    "(이틀 넘게 이러면 계정 페이지로 돌아가며 봐요)")
+    if on_batch and len(out) > before:
+        on_batch(out[before:])
+
+
+def collect_list(ctx, cfg, since, users=None, on_batch=None, visited=None, list_meta=None, gaps=None,
+                 progress=lambda s: None):
+    """리스트만 읽는다 (낮에 몇 시간마다 — jobs.list_tick). 멤버 250명이면 하루 글이 5천 개를 넘어
+    하루 한 번으로는 스크롤 상한(LIST_SCROLLS)에 막혀 앞 시간이 빠졌다 (2026-12-02: 12/01 09:58~19:10)."""
+    if not any(c["name"] == "auth_token" for c in ctx.cookies("https://x.com")):
+        raise NeedLogin("X 로그인이 필요해요. 트레이 메뉴 > 전용 Chrome 열기에서 로그인해 주세요.")
+    page = chrome.new_page(ctx)
+    out = []
+    try:
+        _read_list(page, cfg.get("x", {}), since, out, set(), users, list_meta, visited, gaps, on_batch, progress)
     finally:
         page.close()
     return out

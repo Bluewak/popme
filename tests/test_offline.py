@@ -27,6 +27,7 @@ def make(monkeypatch, net):
     j.cfg, j.db, j.lock = {"schedule": {"briefing_after": "09:00"}}, FakeDB(), threading.Lock()
     j.state = {"running": False, "status": "대기 중", "warnings": [], "last_run": None}
     j._tried, j.offline_retry, j._retries, j._closed = None, False, 0, []
+    j._notes, j._pending_notes = [], []
     j.notes = []
     j.notify = lambda kind, msg: j.notes.append((kind, msg))
     monkeypatch.setattr(jobs, "online", lambda timeout=4: net["up"])
@@ -105,3 +106,112 @@ def test_chrome_failure_still_makes_rss_briefing(monkeypatch, tmp_path):
     j.lock.acquire()
     j._run(make_brief=True)
     assert len(j.db.saved) == 1 and any("전용 Chrome" in w for w in j.state["warnings"])
+
+
+def _brief_run(monkeypatch, tmp_path, j, stats_warn):
+    monkeypatch.setattr(j, "_browser_collect", lambda w: j._notes.append("X 리스트를 12/01 19:10까지만 내려가서"))
+    monkeypatch.setattr(jobs.catalog, "active", lambda cfg: [])
+    monkeypatch.setattr(jobs.sources, "collect", lambda feeds, progress: ([], []))
+    monkeypatch.setattr(jobs.briefing, "make_briefing", lambda cfg, db: ("2026-12-02", "# b", {"items": [], "stats": {}}))
+    monkeypatch.setattr(jobs.funnel, "warnings", lambda db, stats, date: [stats_warn])
+    monkeypatch.setattr(jobs.discovery, "remember_verdicts", lambda *a: None)
+    monkeypatch.setattr(jobs.config, "BRIEFING_DIR", tmp_path)
+    j.lock.acquire()
+    j._run(make_brief=True)
+
+
+def test_diagnostics_go_to_notes_not_warnings(monkeypatch, tmp_path):
+    """빠진 구간·평소와 다른 양은 할 일이 없어 「수집 상태」로 접어 둔다 — 화면 위 경고·캐릭터 말은 할 일 있는 것만 (2026-12-02)."""
+    j = make(monkeypatch, {"up": True})
+    j._pending_notes = ["낮에 리스트 읽다 빠진 구간"]
+    _brief_run(monkeypatch, tmp_path, j, "Threads 검색·태그 글이 평소보다 많이 들어왔어요")
+    assert j.state["warnings"] == []
+    assert j.state["notes"] == ["낮에 리스트 읽다 빠진 구간", "X 리스트를 12/01 19:10까지만 내려가서",
+                                "Threads 검색·태그 글이 평소보다 많이 들어왔어요"]
+    md = j.db.saved[0][1]
+    assert "수집 상태" in md and "수집 경고" not in md
+    assert j._pending_notes == []  # 한 번 붙였으면 다음 브리핑엔 안 붙는다
+
+
+class ListDB(FakeDB):
+    def __init__(self, today):
+        super().__init__()
+        self.today = today
+
+    def briefing_for(self, date):
+        return {"date": date} if self.today else None
+
+
+def _list_job(monkeypatch, today=True, seen_hours=None, every=None):
+    j = make(monkeypatch, {"up": True})
+    j.db = ListDB(today)
+    j.cfg = {"schedule": {"briefing_after": "09:00"},
+             "x": {"list_url": "https://x.com/i/lists/123456789", **({"list_every_hours": every} if every is not None else {})}}
+    j._list_tried = 0.0
+    from datetime import timedelta, timezone
+    seen = None if seen_hours is None else datetime.now(timezone.utc) - timedelta(hours=seen_hours)
+    monkeypatch.setattr(jobs.accounts, "list_seen", lambda cfg: seen)
+    runs = []
+    monkeypatch.setattr(j, "_run_list", lambda: (runs.append(1), j.state.update(running=False), j.lock.release()))
+    fake = type("T", (), {"__init__": lambda self, target, daemon: setattr(self, "t", target), "start": lambda self: self.t()})
+    monkeypatch.setattr(jobs, "threading", type("M", (), {"Thread": fake, "Lock": threading.Lock}))
+    return j, runs
+
+
+def test_list_tick_reads_the_list_between_briefings(monkeypatch):
+    """낮에도 리스트만 읽는다: 4시간 넘게 안 봤으면 시작, 한 번 시작하면 4시간 동안은 다시 시도하지 않는다."""
+    j, runs = _list_job(monkeypatch, seen_hours=5)
+    assert j.list_tick(datetime(2026, 12, 2, 14, 0)) is True and runs == [1]
+    assert j.list_tick(datetime(2026, 12, 2, 14, 1)) is False and runs == [1]
+    j, runs = _list_job(monkeypatch, seen_hours=2)
+    assert j.list_tick(datetime(2026, 12, 2, 14, 0)) is False and not runs  # 2시간 전에 봤음
+
+
+def test_list_tick_steps_aside(monkeypatch):
+    """아침 수집 직전(지정 시각이 지났는데 오늘 브리핑이 없음)·다른 수집 중·끔(0)·리스트 없음이면 읽지 않는다."""
+    j, runs = _list_job(monkeypatch, today=False, seen_hours=20)
+    assert j.list_tick(datetime(2026, 12, 2, 9, 5)) is False
+    assert j.list_tick(datetime(2026, 12, 2, 7, 0)) is True  # 지정 시각 전이면 읽어 둔다
+    j, runs = _list_job(monkeypatch, seen_hours=20)
+    j.state["running"] = True
+    assert j.list_tick(datetime(2026, 12, 2, 14, 0)) is False
+    j, runs = _list_job(monkeypatch, seen_hours=20, every=0)
+    assert j.list_tick(datetime(2026, 12, 2, 14, 0)) is False
+    j, runs = _list_job(monkeypatch, seen_hours=20)
+    j.cfg["x"]["list_url"] = ""
+    assert j.list_tick(datetime(2026, 12, 2, 14, 0)) is False and not runs
+
+
+def test_morning_waits_while_the_list_is_read(monkeypatch):
+    """리스트를 읽는 동안(running) 아침 수집은 기회를 쓰지 않고 기다린다."""
+    j, _ = _list_job(monkeypatch, today=False)
+    j.state["running"] = True
+    assert j.morning_tick(datetime(2026, 12, 2, 9, 1)) is False and j._tried is None
+
+
+def test_run_list_keeps_gaps_for_the_next_briefing_and_frees_the_lock(monkeypatch):
+    j = make(monkeypatch, {"up": True})
+    j.cfg = {"x": {"list_url": "https://x.com/i/lists/123456789"}, "chrome": {"minimize_while_collecting": False}}
+    j.state["status"] = "완료"
+    monkeypatch.setattr(jobs.chrome, "ensure_chrome", lambda port: None)
+    monkeypatch.setattr(jobs.briefing, "window_start", lambda db: datetime(2026, 12, 1))
+    monkeypatch.setattr(jobs.accounts, "list_since", lambda cfg, since: since)
+    marked = []
+    monkeypatch.setattr(jobs.accounts, "mark_x_visited", lambda v: marked.extend(v))
+    monkeypatch.setattr(j, "_with_browser", lambda port, fn: fn(None))
+    monkeypatch.setattr(j, "_saver", lambda users: type("S", (), {"flush": lambda self: None})())
+
+    def fake_list(ctx, cfg, since, users, on_batch, visited, meta, gaps, progress):
+        visited.append("list:123456789")
+        gaps.append("X 리스트를 …까지만")
+    monkeypatch.setattr(jobs.x, "collect_list", fake_list)
+    j.lock.acquire()
+    j.state["running"] = True
+    j._run_list()
+    assert marked == ["list:123456789"] and j._pending_notes == ["X 리스트를 …까지만"]
+    assert not j.lock.locked() and j.state["running"] is False and j.state["status"] == "완료"
+
+    monkeypatch.setattr(jobs.x, "collect_list", lambda *a: (_ for _ in ()).throw(jobs.NeedLogin("X 로그인이 필요해요")))
+    j.lock.acquire()
+    j._run_list()  # 로그인 경고는 아침 수집 몫 — 조용히 넘어가고 자물쇠는 푼다
+    assert not j.lock.locked() and j.state["warnings"] == []
