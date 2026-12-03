@@ -296,3 +296,32 @@ def test_idle_added_accounts_go_to_review_with_evidence(tmp_path):
 def test_topic_needs_whole_english_words():
     assert not discovery.TOPIC.search("she said it again")  # 예전엔 said·again이 "AI"로 걸렸다
     assert discovery.TOPIC.search("AI가 바꾼 것") and discovery.TOPIC.search("GPT-5 release")
+
+
+def test_late_quote_does_not_take_credit_for_an_earlier_briefing(tmp_path):
+    """브리핑이 나온 뒤에 그 글을 인용한 계정은 그 카드의 실적이 아니다 (Codex 리뷰 #74)."""
+    db, m = setup(tmp_path)
+    post(db, "900", "someone", 3)
+    post(db, "901", "early", 3, "quote", ref_id="900")
+    post(db, "902", "late", 1, "quote", ref_id="900")
+    brief(db, 2, ("카드", ["https://x.com/someone/status/900"]))
+    with db.conn() as c:
+        c.execute("UPDATE briefings SET created_at=?", (ago(2),))
+    led = discovery.ledger(db, 56)
+    assert "early" in led and "late" not in led
+
+
+def test_korean_search_author_keeps_consistency_check_when_proven(tmp_path):
+    """한국어 검색에 걸린 작성자가 실적으로만 후보가 돼도 국내 X로 분류 — 실적은 팔로워 기준만 면제한다 (Codex 리뷰 #74)."""
+    from popme.collectors import VIA_X_SEARCH
+    db, m = setup(tmp_path)
+    m.profile("kowriter", 900, lang="en")
+    m.tweet("kowriter", 1, via=f"{VIA_X_SEARCH}에이전트", lang="ko", likes=3)  # 검색 반응은 기준 미달
+    post(db, "301", "kowriter", 3)
+    post(db, "302", "kowriter", 1)
+    brief(db, 3, ("팁 1", ["https://x.com/kowriter/status/301"]))
+    brief(db, 1, ("팁 2", ["https://x.com/kowriter/status/302"]))
+    discovery.update(db, ["simonw"])
+    discovery.evaluate(db)
+    c = db.q("SELECT * FROM candidates WHERE handle='kowriter'")[0]
+    assert c["kind"] == "ko" and c["stage"] == "pool" and "꾸준함 확인 대기" in c["check_note"]

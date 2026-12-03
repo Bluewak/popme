@@ -130,7 +130,8 @@ def ledger(db, days):
     since = (_now().date() - timedelta(days=days)).isoformat()
     out = defaultdict(lambda: {"handle": "", "days": set(), "used": [], "titles": []})
     cards = []
-    for b in db.q("SELECT date, items FROM briefings WHERE date >= ? AND items IS NOT NULL ORDER BY date", since):
+    for b in db.q("SELECT date, items, created_at FROM briefings WHERE date >= ? AND items IS NOT NULL ORDER BY date",
+                  since):
         try:
             payload = json.loads(b["items"])
         except ValueError:
@@ -141,7 +142,7 @@ def ledger(db, days):
             text = json.dumps(it, ensure_ascii=False)
             posts = X_POST.findall(text)
             cards.append((b["date"], (it.get("title") or "").strip(), posts,
-                          {"threads/" + u for u in TH_POST.findall(text)}))
+                          {"threads/" + u for u in TH_POST.findall(text)}, b["created_at"] or b["date"] + "T23:59"))
     ids = sorted({i for c in cards for _, i in c[2]})
     author_of, carried = {}, defaultdict(set)
     for n in range(0, len(ids), 500):
@@ -149,11 +150,13 @@ def ledger(db, days):
         marks = ",".join("?" * len(part))
         for r in db.q(f"SELECT id, author FROM tweets WHERE id IN ({marks})", *part):
             author_of[r["id"]] = r["author"]
-        for r in db.q(f"SELECT author, ref_id FROM tweets WHERE kind IN ('retweet','quote') AND ref_id IN ({marks})", *part):
-            carried[r["ref_id"]].add(r["author"])
-    for day, title, posts, threads_users in cards:
+        for r in db.q(f"SELECT author, ref_id, created_at FROM tweets WHERE kind IN ('retweet','quote') "
+                      f"AND ref_id IN ({marks})", *part):
+            carried[r["ref_id"]].add((r["author"], r["created_at"] or ""))
+    for day, title, posts, threads_users, made in cards:
         direct = {(author_of.get(i) or h) for h, i in posts if h.lower() != "i" or author_of.get(i)} | threads_users
-        via = {a for _, i in posts for a in carried.get(i, ())}
+        # 실어 온 것은 브리핑을 만들기 전에 리트윗·인용한 것만 (나중에 인용한 계정이 지난 카드의 실적을 가져가지 않게)
+        via = {a for _, i in posts for a, t in carried.get(i, ()) if t and t <= made}
         for h in direct | via:
             e = out[h.lower()]
             e["handle"] = e["handle"] or h
@@ -236,7 +239,7 @@ def update(db, core_handles, cfg=None, seeds=None):
         rec = _recommended(db, s, handle, st) if "by" in st else None
         if not rec and not pr:
             continue
-        kind, score, reason = rec or (kind_of(db, handle, "x"), 0, "")
+        kind, score, reason = rec or (kind_of(db, handle, "x", korean=st["ko"] > 0), 0, "")  # 국내면 꾸준함 검사는 그대로
         if pr:
             score += 10 * len(pr["days"]) + len(pr["used"])
             reason = " · ".join(r for r in (_proof_reason(pr), reason) if r)
