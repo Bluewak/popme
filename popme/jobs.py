@@ -348,8 +348,7 @@ class Jobs:
 
     def _run(self, make_brief, collect=True):
         warnings, self._closed = [], []  # _closed: Chrome이 닫혀 못 모은 것 (X·Threads·일정)
-        notes = self._notes = self._pending_notes  # 낮에 리스트를 읽다 생긴 것부터
-        self._pending_notes = []
+        notes = self._notes = list(self._pending_notes)  # 낮에 리스트를 읽다 생긴 것부터 (브리핑을 저장해야 비운다)
         try:
             self.state.update(running=True, warnings=[], notes=[])
             if collect and not online():  # 처음부터 끊겨 있으면 모으지도, 묵은 자료로 브리핑을 만들지도 않는다
@@ -379,6 +378,7 @@ class Jobs:
                 if notes:
                     md += "\n\n---\n수집 상태\n" + "\n".join(f"- {w}" for w in notes)
                 self.db.save_briefing(date, md, json.dumps(payload, ensure_ascii=False))
+                self._pending_notes = []  # 브리핑에 실렸다 — 실패하면 다음 시도에 다시 붙인다
                 discovery.remember_verdicts(self.db, payload["items"], date)  # 발굴 탭에도 같은 추천 이유
                 atomic_write_text(config.BRIEFING_DIR / f"{date}.md", md)
                 self.notify("briefing", "브리핑이 준비됐어요")
@@ -443,8 +443,9 @@ class Jobs:
         if every <= 0 or not x.list_id(xcfg.get("list_url")) or self.state["running"]:
             return False
         after = self.cfg.get("schedule", {}).get("briefing_after", "09:00")
-        if now.strftime("%H:%M") >= after and not self.db.briefing_for(now.strftime("%Y-%m-%d")):
-            return False  # 오늘 아침 수집 전 — 그게 리스트까지 읽는다
+        morning_due = self._tried != now.date() or (self.offline_retry and self._retries < RETRY_OFFLINE)
+        if now.strftime("%H:%M") >= after and not self.db.briefing_for(now.strftime("%Y-%m-%d")) and morning_due:
+            return False  # 오늘 아침 수집이 아직 돌 차례 — 그게 리스트까지 읽는다 (AI 실패로 멈췄으면 리스트는 계속)
         if time.time() - self._list_tried < every * 3600:
             return False  # 실패했어도 every마다 한 번만 시도
         seen = accounts.list_seen(self.cfg)

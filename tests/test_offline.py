@@ -215,3 +215,29 @@ def test_run_list_keeps_gaps_for_the_next_briefing_and_frees_the_lock(monkeypatc
     j.lock.acquire()
     j._run_list()  # 로그인 경고는 아침 수집 몫 — 조용히 넘어가고 자물쇠는 푼다
     assert not j.lock.locked() and j.state["warnings"] == []
+
+
+def test_pending_notes_survive_a_failed_briefing(monkeypatch, tmp_path):
+    """낮 리스트 읽기의 빠진 구간은 브리핑이 저장될 때까지 들고 있는다 (AI 실패로 저장 못 하면 다음 시도에 다시)."""
+    j = make(monkeypatch, {"up": True})
+    j._pending_notes = ["낮에 리스트 읽다 빠진 구간"]
+    monkeypatch.setattr(j, "_browser_collect", lambda w: None)
+    monkeypatch.setattr(jobs.catalog, "active", lambda cfg: [])
+    monkeypatch.setattr(jobs.sources, "collect", lambda feeds, progress: ([], []))
+    monkeypatch.setattr(jobs.briefing, "make_briefing", lambda cfg, db: (_ for _ in ()).throw(RuntimeError("한도")))
+    monkeypatch.setattr(jobs, "why", lambda e, cfg: str(e))
+    j.lock.acquire()
+    j._run(make_brief=True)
+    assert not j.db.saved and j._pending_notes == ["낮에 리스트 읽다 빠진 구간"]
+    _brief_run(monkeypatch, tmp_path, j, "평소와 다름")
+    assert "낮에 리스트 읽다 빠진 구간" in j.db.saved[0][1] and j._pending_notes == []
+
+
+def test_list_keeps_going_after_the_morning_attempt_failed(monkeypatch):
+    """아침 브리핑이 AI 실패로 저장되지 않았어도, 그날 아침 시도를 이미 썼으면 낮 리스트 읽기는 계속한다."""
+    j, runs = _list_job(monkeypatch, today=False, seen_hours=20)
+    j._tried = datetime(2026, 12, 2).date()
+    assert j.list_tick(datetime(2026, 12, 2, 14, 0)) is True and runs == [1]
+    j, runs = _list_job(monkeypatch, today=False, seen_hours=20)
+    j._tried, j.offline_retry = datetime(2026, 12, 2).date(), True  # 끊겨서 다시 돌 차례면 비켜 준다
+    assert j.list_tick(datetime(2026, 12, 2, 14, 0)) is False
