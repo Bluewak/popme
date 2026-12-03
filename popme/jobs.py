@@ -245,7 +245,8 @@ class Jobs:
             saver.flush()  # 새 글 없이 끝난 페이지의 계정 규모도
             self._sync_x_list(ctx, meta.get("name"), warnings, progress)
             # 발굴은 이번에 연 계정만이 아니라 보는 계정 전체를 「이미 보는 계정」으로 (돌아가며 안 연 계정이 후보로 오르지 않게)
-            discovery.update(self.db, [a["handle"] for a in accounts.core_accounts(self.cfg, self.db)], self.cfg)
+            discovery.update(self.db, [a["handle"] for a in accounts.core_accounts(self.cfg, self.db)], self.cfg,
+                             seeds=accounts.seed_handles(self.cfg))
             self._calibrate()
             self._check_candidates("x", ctx, warnings, progress)
         except NeedLogin as e:

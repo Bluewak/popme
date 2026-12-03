@@ -60,6 +60,9 @@
   .fold-warn ul { margin: 2px 0 4px; padding-left: 18px; color: var(--muted); font-size: 11.5px; }
   #brief:not(.on) + #notes { display: none; }
   #notes .fold-warn { margin: 12px 0 4px; }
+  .ledger { margin-top: 14px; font-size: 12px; }
+  .ledger summary { cursor: pointer; color: var(--muted, #888); }
+  .ledger .lrow { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
   h1.title { font-size: 15px; margin: 0 0 10px; }
   h3 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 14px 0 6px; }
   .agenda { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
@@ -567,7 +570,7 @@ $("#plan-form").onsubmit = async e => {
   };
 };
 async function loadCands() {
-  const [rows, review] = await Promise.all([api.get_candidates(), api.get_review()]);
+  const [rows, review, book] = await Promise.all([api.get_candidates(), api.get_review(), api.get_ledger()]);
   const link = c => c.platform === "threads"
     ? `<span class="badge changed">Threads</span> <a href="https://www.threads.com/@${esc(c.handle.split("/")[1])}">@${esc(c.handle.split("/")[1])}</a>`
     : `<span class="badge new">X</span> <a href="https://x.com/${esc(c.handle)}">@${esc(c.handle)}</a>`;
@@ -589,8 +592,14 @@ async function loadCands() {
     : `<p class="muted">아직 기준을 통과한 후보가 없어요.</p>`)
     + (review.length ? `<h2>정리 추천</h2>` + review.map(c => `
     <div class="cand"><div class="row"><b>${link(c)} ${esc(c.name || "")}</b>
-      <button data-h="${esc(c.handle)}" data-s="dismissed">빼기</button></div>
-      ${tagsOf(c)}</div>`).join("") : "");
+      <button data-h="${esc(c.handle)}" data-s="dismissed">빼기</button><button data-h="${esc(c.handle)}" data-s="kept">그대로 두기</button></div>
+      ${tagsOf(c)}</div>`).join("") : "")
+    // 장부: 추가한 계정마다 들어오는 글(30일)과 브리핑에 쓰인 횟수(8주). 정리 추천은 이걸로 고른다
+    + (book.length ? `<details class="ledger"><summary>추가한 계정 장부 ${book.length}개 · 브리핑에 쓰인 순</summary>
+      <div class="muted" style="font-size:11px">브리핑 = 그 계정 글이 브리핑 카드에 쓰이거나, 리트윗·인용으로 실어 온 횟수 (8주)</div>`
+      + book.map(c => `<div class="lrow"><span>${link(c)}</span>
+        <span class="muted">30일 글 ${c.posts30.toLocaleString()} · 브리핑 ${c.used56}번${c.kept_at ? " · 그대로 두기" : ""}</span></div>`).join("")
+      + `</details>` : "");
   $("#cands").querySelectorAll("button[data-h]").forEach(b => b.onclick = async () => {
     await api.set_candidate(b.dataset.h, b.dataset.s); loadCands();
   });

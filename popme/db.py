@@ -92,6 +92,11 @@ MIGRATIONS = [
     # 브리핑 발굴 카드의 AI 판단 (discovery.remember_verdicts): 추천|비추천|보류, {title, body, date, link} JSON
     "ALTER TABLE candidates ADD COLUMN ai_verdict TEXT",
     "ALTER TABLE candidates ADD COLUMN ai_note TEXT",
+    # 발굴 장부 (discovery.ledger): used = 그 계정 글이 브리핑 카드에 쓰인 날 수 (실적 후보는 팔로워 기준 면제),
+    # added_at = 추가 버튼을 누른 때 (4주 수습 — 예전 행은 updated_at으로 대신), kept_at = 정리 추천에서 「그대로 두기」
+    "ALTER TABLE candidates ADD COLUMN used INTEGER DEFAULT 0",
+    "ALTER TABLE candidates ADD COLUMN added_at TEXT",
+    "ALTER TABLE candidates ADD COLUMN kept_at TEXT",
     "ALTER TABLE event_places ADD COLUMN loc TEXT",  # 일정 장소 칸 (바뀌면 장소를 다시 뽑는다)
     "ALTER TABLE profiles ADD COLUMN org TEXT",
     "ALTER TABLE profiles ADD COLUMN lang TEXT",
@@ -274,18 +279,19 @@ class DB:
         return rows[0] if rows else None
 
     # --- 발굴 후보 ---
-    def upsert_candidate(self, handle, name, reason, score, platform="x", kind=None, interest=None):
+    def upsert_candidate(self, handle, name, reason, score, platform="x", kind=None, interest=None, used=0):
         """Threads 후보는 handle을 'threads/username'으로 저장해 X 계정과 겹치지 않게 한다.
         후보 풀에서 빠졌던(gone) 계정이 다시 조건을 채우면 확인 대기(pool)로 되돌린다."""
         with self.conn() as c:
             c.execute(
-                "INSERT INTO candidates (handle, name, reason, score, updated_at, platform, kind, stage, interest) "
-                "VALUES (?,?,?,?,?,?,?,'pool',?) "
-                "ON CONFLICT(handle) DO UPDATE SET name=excluded.name, reason=excluded.reason, "
+                "INSERT INTO candidates (handle, name, reason, score, updated_at, platform, kind, stage, interest, used) "
+                "VALUES (?,?,?,?,?,?,?,'pool',?,?) "
+                "ON CONFLICT(handle) DO UPDATE SET name=COALESCE(excluded.name, name), reason=excluded.reason, "
+                "used=excluded.used, "
                 "score=excluded.score, updated_at=excluded.updated_at, kind=COALESCE(excluded.kind, kind), "
                 "interest=COALESCE(excluded.interest, interest), "
                 "stage=CASE WHEN stage='gone' OR stage IS NULL THEN 'pool' ELSE stage END",
-                (handle, name, reason, score, now_iso(), platform, kind, interest),
+                (handle, name, reason, score, now_iso(), platform, kind, interest, used),
             )
 
     def set_candidate_stage(self, handle, stage, note, kind=None):
@@ -309,8 +315,15 @@ class DB:
             c.execute("UPDATE candidates SET ai_verdict=?, ai_note=? WHERE handle=?", (verdict, note, handle))
 
     def set_candidate_status(self, handle, status):
+        """added면 추가한 때도 남긴다 (정리 추천은 4주 수습 뒤부터). kept는 상태가 아니라 「그대로 두기」 표시."""
         with self.conn() as c:
-            c.execute("UPDATE candidates SET status=? WHERE handle=?", (status, handle))
+            if status == "kept":
+                c.execute("UPDATE candidates SET kept_at=? WHERE handle=?", (now_iso(), handle))
+            elif status == "added":
+                c.execute("UPDATE candidates SET status=?, added_at=?, kept_at=NULL WHERE handle=?",
+                          (status, now_iso(), handle))
+            else:
+                c.execute("UPDATE candidates SET status=? WHERE handle=?", (status, handle))
 
     # --- 메일 ---
     def mail_state(self, account):

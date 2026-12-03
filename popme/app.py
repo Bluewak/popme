@@ -542,8 +542,15 @@ class Api:
         return [discovery.for_view(c) for c in discovery.candidates(self._jobs.db, limit=15)]
 
     def get_review(self):
-        """정리 추천: 꾸준함 기준에 4주 넘게 못 미친 승인 계정."""
+        """정리 추천: 꾸준함 기준에 4주 넘게 못 미쳤거나, 글은 많이 들어오는데 브리핑에 안 쓰이는 승인 계정."""
         return [discovery.for_view(c) for c in discovery.to_review(self._jobs.db, self._jobs.cfg)]
+
+    def get_ledger(self):
+        """추가한 계정 장부: 30일 글 수와 브리핑에 쓰인 횟수 (많이 쓰인 순)."""
+        rows = discovery.account_ledger(self._jobs.db, discovery.settings(self._jobs.cfg))
+        rows.sort(key=lambda c: (-c["used56"], -c["posts30"]))
+        return [{k: c.get(k) for k in ("handle", "name", "platform", "posts30", "used30", "used56", "kept_at")}
+                for c in rows]
 
     def set_candidate(self, handle, status):
         self._jobs.db.set_candidate_status(handle, status)

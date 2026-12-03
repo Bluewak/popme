@@ -194,3 +194,134 @@ def test_tags_shorten_criteria():
                                                   ("검색·태그 3곳 등장", ""), ("글 5개 ♥1,234", "")]
     assert t[3]["tip"] == "MCP, 바이브코딩, AI" and quote == "클로드 코드 팁 모음"
     assert texts({"check_note": "처음 보는 모양의 아주 긴 판정 문장이 여기에 들어가면 잘린다", "reason": ""})[0].endswith("…")
+
+
+# ---------------- 브리핑 장부 (2026-12-03) ----------------
+import json
+
+
+def post(db, tid, author, days=1, kind="post", ref_id=None, platform="x"):
+    db.upsert_tweets([{"id": tid, "author": author, "created_at": ago(days), "kind": kind, "ref_id": ref_id,
+                       "text": "글", "likes": 1, "via": "user:x", "platform": platform}])
+
+
+def brief(db, days, *cards):
+    """cards: (제목, 링크 목록[, cat]) → 그날 브리핑."""
+    day = (NOW - timedelta(days=days)).date().isoformat()
+    items = [{"cat": c[2] if len(c) > 2 else "AI", "title": c[0], "links": [{"url": u} for u in c[1]]} for c in cards]
+    db.save_briefing(day, "# b", json.dumps({"items": items}, ensure_ascii=False))
+
+
+def test_only_chosen_accounts_recommend(tmp_path):
+    """발굴로 추가한 계정(newsbot)은 글만 받고 추천은 하지 않는다 — 추천인은 직접 고른 계정만 (눈덩이 방지)."""
+    db, m = setup(tmp_path)
+    m.profile("newsbot", 500000)
+    m.profile("noise", 40000)
+    m.tweet("newsbot", 1, "quote", "noise")
+    m.tweet("simonw", 1, "quote", "noise")
+    discovery.update(db, ["simonw", "swyx", "newsbot"], seeds=["simonw", "swyx"])
+    assert not db.q("SELECT 1 FROM candidates WHERE handle='noise'")  # 고른 계정은 1곳뿐
+    m.tweet("swyx", 2, "reply", "noise")
+    discovery.update(db, ["simonw", "swyx", "newsbot"], seeds=["simonw", "swyx"])
+    assert db.q("SELECT 1 FROM candidates WHERE handle='noise'")
+
+
+def test_briefing_track_record_makes_candidate_without_follower_bar(tmp_path):
+    """안 보는 계정의 글이 브리핑 카드에 서로 다른 날 2번 쓰이면 후보 — 팔로워가 적어도 (실적이 직접 증거)."""
+    db, m = setup(tmp_path)
+    m.profile("smalldev", 800)  # 세계 개인 기준(3만)에 한참 못 미침
+    post(db, "101", "smalldev", 3)
+    post(db, "102", "smalldev", 1)
+    post(db, "103", "simonw", 1)
+    brief(db, 3, ("에이전트 보안 검사 도구", ["https://x.com/smalldev/status/101"]))
+    discovery.update(db, ["simonw"])
+    assert not db.q("SELECT 1 FROM candidates WHERE handle='smalldev'")  # 하루뿐
+    brief(db, 1, ("세션 기억 플러그인", ["https://x.com/smalldev/status/102"]),
+          ("보는 계정 글", ["https://x.com/simonw/status/103"]),
+          ("@smalldev — 추천", ["https://x.com/smalldev/status/102"], "발굴"))  # 발굴 카드는 실적이 아님
+    discovery.update(db, ["simonw"])
+    c = db.q("SELECT * FROM candidates WHERE handle='smalldev'")[0]
+    assert c["used"] == 2 and "브리핑 카드 2일 쓰임" in c["reason"] and "세션 기억 플러그인" in c["reason"]
+    assert not db.q("SELECT 1 FROM candidates WHERE handle='simonw'")  # 이미 보는 계정은 후보가 아니다
+    discovery.evaluate(db)
+    c = db.q("SELECT * FROM candidates WHERE handle='smalldev'")[0]
+    assert c["stage"] == "pass" and "팔로워 기준 면제" in c["check_note"]
+    view = discovery.for_view(c)
+    assert any(t["text"] == "브리핑 2일 쓰임" for t in view["tags"]) and "세션 기억 플러그인" in view["quote"]
+
+
+def test_threads_track_record(tmp_path):
+    db, m = setup(tmp_path)
+    brief(db, 4, ("국내 후기", ["https://www.threads.com/@kodev/post/AAA"]))
+    brief(db, 2, ("국내 팁", ["https://www.threads.com/@kodev/post/BBB"]))
+    discovery.update_threads(db, [])
+    c = db.q("SELECT * FROM candidates WHERE handle='threads/kodev'")[0]
+    assert c["used"] == 2 and c["kind"] == "threads"
+
+
+def _added(db, handle, days_ago):
+    db.upsert_candidate(handle, handle, "r", 1, "x", "global")
+    db.set_candidate_status(handle, "added")
+    db.q("UPDATE candidates SET added_at=? WHERE handle=?", ago(days_ago), handle)
+    db.conn().commit()
+
+
+def test_idle_added_accounts_go_to_review_with_evidence(tmp_path):
+    """장부: 글은 많이 들어오는데 브리핑에 0번 쓰인 승인 계정만 정리 추천. 쓰였거나·글이 적거나·수습 중이거나·그대로 두기면 아님.
+    글이 많은 계정은 추가 2주 뒤부터 (heavy2), 그 전은 수습 (fresh)."""
+    db, m = setup(tmp_path)
+    for h in ("firehose", "useful", "quiet", "fresh", "carrier", "heavy2", "mid"):
+        _added(db, h, {"fresh": 10, "heavy2": 16, "mid": 20}.get(h, 60))
+    n = 0
+    for h, count in (("firehose", 120), ("useful", 120), ("quiet", 5), ("fresh", 120), ("carrier", 120), ("heavy2", 120),
+                     ("mid", 50)):
+        for _ in range(count):
+            n += 1
+            post(db, str(1000 + n), h, 2)
+    post(db, "900", "someone", 2)
+    post(db, "901", "carrier", 2, "quote", ref_id="900")  # carrier는 카드에 쓰인 글을 인용해 실어 왔다
+    brief(db, 2, ("쓸모 있던 글", ["https://x.com/useful/status/1121"]), ("실어 온 글", ["https://x.com/someone/status/900"]))
+    review = discovery.to_review(db)
+    assert [c["handle"] for c in review] == ["firehose", "heavy2"]  # mid는 글이 적어 4주 수습 중
+    view = discovery.for_view(review[0])
+    assert [t["text"] for t in view["tags"]] == ["30일 글 120개", "브리핑 30일 0번"]
+    assert review[1]["check_note"] == "30일 글 120개 · 브리핑에 16일 동안 0번"  # 추가한 뒤로만 센다
+    book = {c["handle"]: c for c in discovery.account_ledger(db)}
+    assert book["useful"]["used56"] == 1 and book["carrier"]["used56"] == 1 and book["firehose"]["posts30"] == 120
+    db.set_candidate_status("firehose", "kept")  # 그대로 두기 → 다시 묻지 않고, 계속 본다
+    assert [c["handle"] for c in discovery.to_review(db)] == ["heavy2"]
+    assert db.q("SELECT status FROM candidates WHERE handle='firehose'")[0]["status"] == "added"
+
+
+def test_topic_needs_whole_english_words():
+    assert not discovery.TOPIC.search("she said it again")  # 예전엔 said·again이 "AI"로 걸렸다
+    assert discovery.TOPIC.search("AI가 바꾼 것") and discovery.TOPIC.search("GPT-5 release")
+
+
+def test_late_quote_does_not_take_credit_for_an_earlier_briefing(tmp_path):
+    """브리핑이 나온 뒤에 그 글을 인용한 계정은 그 카드의 실적이 아니다 (Codex 리뷰 #74)."""
+    db, m = setup(tmp_path)
+    post(db, "900", "someone", 3)
+    post(db, "901", "early", 3, "quote", ref_id="900")
+    post(db, "902", "late", 1, "quote", ref_id="900")
+    brief(db, 2, ("카드", ["https://x.com/someone/status/900"]))
+    with db.conn() as c:
+        c.execute("UPDATE briefings SET created_at=?", (ago(2),))
+    led = discovery.ledger(db, 56)
+    assert "early" in led and "late" not in led
+
+
+def test_korean_search_author_keeps_consistency_check_when_proven(tmp_path):
+    """한국어 검색에 걸린 작성자가 실적으로만 후보가 돼도 국내 X로 분류 — 실적은 팔로워 기준만 면제한다 (Codex 리뷰 #74)."""
+    from popme.collectors import VIA_X_SEARCH
+    db, m = setup(tmp_path)
+    m.profile("kowriter", 900, lang="en")
+    m.tweet("kowriter", 1, via=f"{VIA_X_SEARCH}에이전트", lang="ko", likes=3)  # 검색 반응은 기준 미달
+    post(db, "301", "kowriter", 3)
+    post(db, "302", "kowriter", 1)
+    brief(db, 3, ("팁 1", ["https://x.com/kowriter/status/301"]))
+    brief(db, 1, ("팁 2", ["https://x.com/kowriter/status/302"]))
+    discovery.update(db, ["simonw"])
+    discovery.evaluate(db)
+    c = db.q("SELECT * FROM candidates WHERE handle='kowriter'")[0]
+    assert c["kind"] == "ko" and c["stage"] == "pool" and "꾸준함 확인 대기" in c["check_note"]
