@@ -21,6 +21,12 @@ def core_accounts(cfg, db):
     return list(accts.values())
 
 
+def seed_handles(cfg):
+    """발굴에서 추천할 수 있는 X 계정: 직접 고른 계정만 (내 핵심 계정 + 고른 관심사의 사람·기업).
+    발굴로 추가한 계정은 글만 받는다 — 추천까지 하면 그 계정이 반응한 계정이 또 후보가 돼 끝없이 불어났다 (2026-12-02)."""
+    return [a["handle"] for a in cfg.get("x", {}).get("accounts", [])] + [a["handle"] for a in catalog.x_accounts(cfg)]
+
+
 X_VISIT_LIMIT = 30
 X_VISITS = config.DATA_DIR / "x-visits.json"  # 계정 페이지를 마지막으로 본 시각 (돌아가며 보기) {handle 소문자: UTC ISO}
 # 돌아가며 보는 계정은 며칠에 한 번 열린다 (2026-11: 89개를 16개씩 → 5~6일). 그 사이 글을 이만큼 거슬러 받고 브리핑에도 넣는다.
