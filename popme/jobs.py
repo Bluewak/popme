@@ -4,7 +4,7 @@ import logging
 import socket
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from popme.fileio import atomic_write_text
 from popme import accounts, briefing, catalog, chrome, config, discovery, event_weather, fieldscale, funnel, llm, sources
@@ -37,6 +37,7 @@ BANNER_JS = """(() => {
 NET_HOSTS = [("www.gstatic.com", 443), ("github.com", 443), ("www.naver.com", 443)]
 OFFLINE = "인터넷이 끊겨서"
 RETRY_OFFLINE = 3  # 하루에 「연결되면 다시 모으기」를 몇 번까지
+LIST_EVERY_HOURS = 4  # 낮에 X 리스트만 읽는 간격 (스크롤 40번 ≈ 멤버 250명의 14시간치라 넉넉히)
 
 
 def online(timeout=4):
@@ -121,7 +122,12 @@ class Jobs:
         self.lock = threading.Lock()
         # 설정 파일이 깨져 대신 쓴 설정으로 켜졌으면 캐릭터가 경고로 알린다 (config.load)
         self.state = {"running": False, "status": "대기 중", "warnings": [config.LOAD_ERROR] if config.LOAD_ERROR else [],
-                      "last_run": None}
+                      "notes": [], "last_run": None}
+        # warnings: 사용자가 할 일이 있는 것(로그인·Chrome 닫힘·수집 실패·캘린더) — 화면 위, 캐릭터가 말한다.
+        # notes: 수집 상태(진단) — 빠진 구간·평소와 다른 양 등. 사용자가 할 일이 없어 브리핑 아래에 접어 둔다 (2026-12-02)
+        self._notes = []
+        self._pending_notes = []  # 낮에 리스트만 읽다 생긴 수집 상태 — 다음 브리핑에 붙인다
+        self._list_tried = 0.0    # 낮 리스트 읽기를 마지막으로 시도한 때 (time.time)
         self._tried = None
         self.offline_retry = False  # 인터넷이 끊겨 멈춤 → 연결되면 아침 자동 수집을 다시
         self._retries = 0
@@ -224,7 +230,7 @@ class Jobs:
         try:
             since = briefing.window_start(self.db).isoformat()  # 이보다 오래된 글까지 내려오면 스크롤 멈춤
             # 30개가 넘으면 관심사 계정은 돌아가며 — 그 계정들은 지난번에 본 시각까지 내려 본다 (since_by)
-            handles, since_by = accounts.x_plan(self.cfg, self.db, since, gaps=warnings)
+            handles, since_by = accounts.x_plan(self.cfg, self.db, since, gaps=self._notes)
             users = {}  # 응답에 실려 오는 계정 규모 (발굴 인기 기준용)
             visited = []  # 실제로 글을 받아 온 계정 — 로그인이 풀리거나 창이 닫혀 못 본 계정은 「봤다」로 남기지 않는다
             saver = self._saver(users)
@@ -233,7 +239,7 @@ class Jobs:
                 # 페이지 하나 볼 때마다 저장 — 중간에 Chrome이 닫혀도 모은 데까지는 남는다
                 x.collect(ctx, self.cfg, handles, progress, since, users, on_batch=saver,
                           since_by=since_by, visited=visited, list_since=accounts.list_since(self.cfg, since),
-                          list_meta=meta, gaps=warnings)
+                          list_meta=meta, gaps=self._notes)
             finally:
                 accounts.mark_x_visited(visited)
             saver.flush()  # 새 글 없이 끝난 페이지의 계정 규모도
@@ -338,12 +344,13 @@ class Jobs:
             warnings.append(str(e))
         except Exception as e:
             log.exception("발굴 후보 확인 실패")
-            warnings.append(f"발굴 후보 확인 실패 ({platform}): {e}")
+            self._notes.append(f"발굴 후보 확인 실패 ({platform}): {e}")  # 발굴 탭에만 영향
 
     def _run(self, make_brief, collect=True):
         warnings, self._closed = [], []  # _closed: Chrome이 닫혀 못 모은 것 (X·Threads·일정)
+        notes = self._notes = list(self._pending_notes)  # 낮에 리스트를 읽다 생긴 것부터 (브리핑을 저장해야 비운다)
         try:
-            self.state.update(running=True, warnings=[])
+            self.state.update(running=True, warnings=[], notes=[])
             if collect and not online():  # 처음부터 끊겨 있으면 모으지도, 묵은 자료로 브리핑을 만들지도 않는다
                 return self._offline(warnings, "인터넷이 연결돼 있지 않아서 모으지 않았어요. 연결되면 다시 모을게요")
             if collect:
@@ -363,12 +370,15 @@ class Jobs:
                 self._progress(f"브리핑 작성 중 ({llm.provider_name(self.cfg)})")
                 date, md, payload = briefing.make_briefing(self.cfg, self.db)
                 try:
-                    warnings += funnel.warnings(self.db, payload.get("stats") or {}, date)
+                    notes += funnel.warnings(self.db, payload.get("stats") or {}, date)
                 except Exception:
                     log.exception("평소와 견주기 실패")
                 if warnings:
                     md += "\n\n---\n수집 경고\n" + "\n".join(f"- {w}" for w in warnings)
+                if notes:
+                    md += "\n\n---\n수집 상태\n" + "\n".join(f"- {w}" for w in notes)
                 self.db.save_briefing(date, md, json.dumps(payload, ensure_ascii=False))
+                self._pending_notes = []  # 브리핑에 실렸다 — 실패하면 다음 시도에 다시 붙인다
                 discovery.remember_verdicts(self.db, payload["items"], date)  # 발굴 탭에도 같은 추천 이유
                 atomic_write_text(config.BRIEFING_DIR / f"{date}.md", md)
                 self.notify("briefing", "브리핑이 준비됐어요")
@@ -382,7 +392,10 @@ class Jobs:
             self._progress(f"실패: {reason}")
             self.notify("error", f"브리핑을 못 만들었어요: {reason}")
         finally:
-            self.state.update(running=False, warnings=warnings, last_run=datetime.now().strftime("%H:%M"))
+            for n in notes:
+                log.info("수집 상태: %s", n)
+            self.state.update(running=False, warnings=warnings, notes=list(notes),
+                              last_run=datetime.now().strftime("%H:%M"))
             self.lock.release()
 
     def _offline(self, warnings, text):
@@ -421,11 +434,64 @@ class Jobs:
         self.offline_retry = False
         return self.run_full()
 
+    def list_tick(self, now):
+        """앱이 켜져 있으면 낮에도 X 리스트만 가볍게 읽는다 ([x] list_every_hours마다, 0이면 끔). 반환: 시작했나.
+        리스트 멤버 250명이면 하루 글이 5천 개가 넘어, 아침 한 번으로는 스크롤 상한에 막혀 앞 시간이 빠졌다
+        (2026-12-02: 12/01 09:58~19:10). Claude는 쓰지 않는다. 아침 수집이 곧 돌 때는 비켜 준다."""
+        xcfg = self.cfg.get("x", {})
+        every = float(xcfg.get("list_every_hours", LIST_EVERY_HOURS) or 0)
+        if every <= 0 or not x.list_id(xcfg.get("list_url")) or self.state["running"]:
+            return False
+        after = self.cfg.get("schedule", {}).get("briefing_after", "09:00")
+        morning_due = self._tried != now.date() or (self.offline_retry and self._retries < RETRY_OFFLINE)
+        if now.strftime("%H:%M") >= after and not self.db.briefing_for(now.strftime("%Y-%m-%d")) and morning_due:
+            return False  # 오늘 아침 수집이 아직 돌 차례 — 그게 리스트까지 읽는다 (AI 실패로 멈췄으면 리스트는 계속)
+        if time.time() - self._list_tried < every * 3600:
+            return False  # 실패했어도 every마다 한 번만 시도
+        seen = accounts.list_seen(self.cfg)
+        if seen and datetime.now(timezone.utc) - seen < timedelta(hours=every):
+            return False
+        if not online() or not self.lock.acquire(blocking=False):
+            return False
+        self._list_tried = time.time()
+        self.state["running"] = True  # 아침 수집(morning_tick)은 끝날 때까지 기다린다
+        threading.Thread(target=self._run_list, daemon=True).start()
+        return True
+
+    def _run_list(self):
+        status = self.state["status"]
+        try:
+            port = int(self.cfg.get("chrome", {}).get("port", 9333))
+            chrome.ensure_chrome(port)
+            since = briefing.window_start(self.db).isoformat()
+            users, visited, gaps = {}, [], []
+            saver = self._saver(users)
+
+            def run(ctx):
+                if self._minimizing():
+                    chrome.set_minimized(ctx.pages[0] if ctx.pages else ctx.new_page(), True)
+                try:
+                    x.collect_list(ctx, self.cfg, accounts.list_since(self.cfg, since), users, saver, visited, {}, gaps,
+                                   self._progress)
+                finally:
+                    accounts.mark_x_visited(visited)
+            self._with_browser(port, run)
+            saver.flush()
+            self._pending_notes += gaps
+        except NeedLogin as e:
+            log.info("낮 리스트 읽기 건너뜀: %s", e)  # 로그인 경고는 아침 수집이 한다
+        except Exception:
+            log.exception("낮 리스트 읽기 실패")
+        finally:
+            self.state.update(running=False, status=status)
+            self.lock.release()
+
     def morning_loop(self):
-        """앱이 켜져 있는 동안 1분마다 morning_tick."""
+        """앱이 켜져 있는 동안 1분마다 morning_tick, 그 사이 list_tick."""
         while True:
             try:
-                self.morning_tick(datetime.now())
+                if not self.morning_tick(datetime.now()):
+                    self.list_tick(datetime.now())
             except Exception:
                 log.exception("스케줄 확인 실패")
             time.sleep(60)

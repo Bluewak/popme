@@ -58,6 +58,8 @@
   .fold-warn { background: transparent; border: 1px dashed var(--line); padding: 2px 6px; }
   .fold-warn button { font: 12px "Malgun Gothic", sans-serif; color: var(--muted); padding: 2px 2px; text-align: left; }
   .fold-warn ul { margin: 2px 0 4px; padding-left: 18px; color: var(--muted); font-size: 11.5px; }
+  #brief:not(.on) + #notes { display: none; }
+  #notes .fold-warn { margin: 12px 0 4px; }
   h1.title { font-size: 15px; margin: 0 0 10px; }
   h3 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 14px 0 6px; }
   .agenda { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
@@ -200,6 +202,7 @@
   <main>
     <div id="warnings"></div>
     <section id="brief" class="on"></section>
+    <div id="notes"></div>
     <section id="events">
       <form id="plan-form"><input id="plan-q" placeholder="" autocomplete="off"><button>부탁하기</button></form>
       <div id="plan-card"></div>
@@ -641,11 +644,20 @@ function renderWarnings(ws) {
   $("#warn-toggle")?.addEventListener("click", () => { warnOpen = !warnOpen; renderWarnings(ws); });
 }
 
+// 수집 상태: 할 일은 없지만 궁금할 때 보는 것 (빠진 구간·평소와 다른 양) — 브리핑 맨 아래에 접어 둔다
+let notesOpen = false;
+function renderNotes(ns) {
+  $("#notes").innerHTML = !ns.length ? "" : `<div class="warn fold-warn"><button class="icon" id="notes-toggle">수집 상태 ${ns.length}개 ${notesOpen ? "▴" : "▾"}</button>
+    ${notesOpen ? `<ul>${ns.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`;
+  $("#notes-toggle")?.addEventListener("click", () => { notesOpen = !notesOpen; renderNotes(ns); });
+}
+
 async function poll() {
   const s = await api.get_state();
   $("#status").textContent = s.status + (s.last_run && !s.running ? ` · ${s.last_run}` : "");
   $("#run").disabled = s.running;
   renderWarnings(s.warnings);
+  renderNotes(s.notes || []);
   if (wasRunning && !s.running && s.mode === "panel") loadBrief();
   wasRunning = s.running;
 }
