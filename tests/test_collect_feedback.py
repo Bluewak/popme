@@ -182,3 +182,11 @@ def test_headlines_for_chatter_without_rebuilding_the_page(tmp_path):
     db.save_briefing("2026-11-18", "# 11월 18일 아침 브리핑\n", _json.dumps({"items": items}))
     heads = Api._headlines(me)
     assert heads and "&lt;b&gt;" in heads[0]["html"]
+
+
+def test_why_names_briefing_ai_failures():
+    """2026-12-03~06: 자료가 너무 커서 실패했는데 「알 수 없는 문제」·「페이지가 너무 오래」로 보였다."""
+    import subprocess
+    err = "claude 호출 실패: Prompt is too long · the request is ~1208548 tokens (limit 1000000)"
+    assert jobs.why(RuntimeError(err)) == "브리핑 자료가 너무 많아 AI가 받지 못했어요"
+    assert jobs.why(subprocess.TimeoutExpired(["claude", "-p"], 600)) == "AI가 브리핑을 너무 오래 써서 멈췄어요"

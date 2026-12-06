@@ -2,6 +2,7 @@
 import json
 import logging
 import socket
+import subprocess
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -73,6 +74,11 @@ def why(e, cfg=None):
     if isinstance(e, json.JSONDecodeError):  # AI 답이 두 번 다 JSON이 아니었다 ("Expecting ',' delimiter …")
         return "AI 답 형식이 깨졌어요. 「브리핑만 다시 만들기」를 눌러 주세요"
     s = str(e).lower()
+    # AI 쪽 실패는 페이지·연결 오류보다 먼저 가른다 (claude 시간 초과 문구에도 "timed out"이 들어 있다)
+    if "prompt is too long" in s or "context length" in s or "context window" in s:
+        return "브리핑 자료가 너무 많아 AI가 받지 못했어요"
+    if isinstance(e, subprocess.TimeoutExpired):
+        return "AI가 브리핑을 너무 오래 써서 멈췄어요"
     if chrome_closed(e):
         return "Chrome 창이 닫혔어요"
     if "net::err_internet_disconnected" in s or "getaddrinfo" in s or "urlopen error" in s or "network" in s:

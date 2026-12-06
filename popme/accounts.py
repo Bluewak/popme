@@ -10,6 +10,9 @@ from popme.fileio import atomic_write_text
 log = logging.getLogger(__name__)
 
 
+ADDED_GROUP = "발굴로 추가"
+
+
 def core_accounts(cfg, db):
     """볼 X 계정: 내 핵심 계정([x] accounts) + 고른 관심사의 사람·기업 + 발굴로 추가한 계정 (같은 계정은 하나로)."""
     accts = {a["handle"].lower(): a for a in cfg.get("x", {}).get("accounts", [])}
@@ -17,7 +20,7 @@ def core_accounts(cfg, db):
         accts.setdefault(a["handle"].lower(), a)
     for c in discovery.added(db, "x"):
         accts.setdefault(c["handle"].lower(), {"handle": c["handle"], "name": c["name"] or c["handle"],
-                                               "group": "발굴로 추가", "focus": c["reason"]})
+                                               "group": ADDED_GROUP, "focus": c["reason"]})
     return list(accts.values())
 
 

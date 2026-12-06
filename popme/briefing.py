@@ -289,6 +289,44 @@ def talked_about(db, handles, fresh_after):
     return out
 
 
+ADDED_BUDGET = 250_000  # 발굴로 추가한 계정 글을 브리핑 자료에 넣는 글자 한도 (합)
+
+
+def _post_lines(db, t):
+    """X 글 한 줄 + 인용 원문 줄 (「- 」로 시작하지 않아 funnel의 줄 수에 안 들어간다)."""
+    out = [_tweet_line(t)]
+    o = quoted_original(db, t)
+    if o:
+        out.append(f"  ↳ 원문 @{o['author']} ♥{o['likes']}: {_clip(o['text'], 500)} | {_status(o)}")
+    return out
+
+
+def fit_added(db, posts, budget=None):
+    """발굴 계정 글 {handle: [(글, 줄들)]} → {handle: 넣을 글 id 집합}. 다 들어가면 전부.
+    넘치면 차례로 — 계정마다 반응(좋아요) 1등 글, 그다음 2등 글 … — 같은 차례 안에서는 최근 8주 브리핑 카드에
+    자주 쓰인 계정(장부)부터. 한 계정이 몫을 다 쓰지 않고, 실적 있는 계정이 먼저 자리를 얻는다."""
+    budget = ADDED_BUDGET if budget is None else budget
+    size = {h: sum(len(l) + 1 for _, ls in ps for l in ls) for h, ps in posts.items()}
+    if sum(size.values()) <= budget:
+        return {h: {t["id"] for t, _ in ps} for h, ps in posts.items()}
+    led = discovery.ledger(db, discovery.settings(None)["proof_window_days"])
+    order = sorted(posts, key=lambda h: (-len(led.get(h.lower(), {}).get("used", [])), h.lower()))
+    ranked = {h: sorted(posts[h], key=lambda p: -(p[0]["likes"] or 0)) for h in order}
+    kept, used, turn = {h: set() for h in order}, 0, 0
+    while any(turn < len(ranked[h]) for h in order):
+        for h in order:
+            if turn < len(ranked[h]):
+                t, lines = ranked[h][turn]
+                n = sum(len(l) + 1 for l in lines)
+                if used + n > budget:
+                    log.info("브리핑 자료: 발굴 계정 글 %d자 중 %d자만 넣음", sum(size.values()), used)
+                    return kept
+                kept[h].add(t["id"])
+                used += n
+        turn += 1
+    return kept
+
+
 def build_data(cfg, db, since_iso, with_events=False, late_since=None):
     """브리핑·질문 답변에 넘길 자료. late_since(브리핑만): 돌아가며 보는 계정의 사이 글을 이 시각 뒤에 처음 받은 것까지 넣는다."""
     parts = []
@@ -305,18 +343,32 @@ def build_data(cfg, db, since_iso, with_events=False, late_since=None):
 
     parts.append("# X 핵심 계정" + (" (돌아가며 보는 계정은 며칠에 한 번 열어서, 이번에 처음 본 며칠 전 글도 있다"
                                     " — 앞의 날짜를 보고 쓴다)" if late_since else ""))
+    posts = {}  # handle → [(글, 줄들)] — 시간순
     for a in accts:
         rows = db.q("SELECT * FROM tweets WHERE platform='x' AND author = ? COLLATE NOCASE AND created_at >= ? "
                     "ORDER BY created_at", a["handle"], since_iso)
         late = late_posts(db, a["handle"], since_iso, late_since) if late_since else []
         if rows or late:
-            parts.append(f"## @{a['handle']} ({a['name']}) — {a['group']} / {a['focus']}")
-            # 계정당 개수 상한은 두지 않는다 (예전 25개는 2026-11-04~18 브리핑 594번 중 4번만 걸렸다)
-            for t in late + rows:
-                parts.append(_tweet_line(t))
-                o = quoted_original(db, t)
-                if o:  # 「- 」로 시작하지 않아 funnel의 줄 수에 안 들어간다
-                    parts.append(f"  ↳ 원문 @{o['author']} ♥{o['likes']}: {_clip(o['text'], 500)} | {_status(o)}")
+            posts[a["handle"]] = [(t, _post_lines(db, t)) for t in late + rows]
+    # 직접 고른 계정은 전부, 발굴로 추가한 계정은 합쳐 ADDED_BUDGET 자까지 (2026-12-03~06 브리핑 네 번 실패 —
+    # 발굴 계정 445개 글이 자료의 97%, 실패 뒤엔 사흘치가 쌓여 240만 자)
+    kept = fit_added(db, {a["handle"]: posts[a["handle"]] for a in accts
+                          if a["group"] == accounts.ADDED_GROUP and a["handle"] in posts})
+    for a in accts:
+        got = posts.get(a["handle"])
+        if not got:
+            continue
+        if a["handle"] in kept:
+            ids = kept[a["handle"]]
+            if not ids:
+                continue
+            note = f" (글 {len(got)}개 중 반응 큰 {len(ids)}개)" if len(ids) < len(got) else ""
+            got = [p for p in got if p[0]["id"] in ids]
+        else:
+            note = ""
+        parts.append(f"## @{a['handle']} ({a['name']}) — {a['group']} / {a['focus']}{note}")
+        for _, lines in got:
+            parts += lines
 
     late_note = " (늦게 받은 며칠 전 글도 있다 — 앞의 날짜를 보고 쓴다)"
     ko_where = f"via LIKE '{VIA_X_SEARCH}%' AND lang='ko'"
