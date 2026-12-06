@@ -342,3 +342,69 @@ def test_talked_about_counts_reactions_seen_on_the_list(tmp_path):
     _post(db, "r1", "swyx", "list:1", now - timedelta(hours=8), now - timedelta(hours=1), kind="quote", ref="hot", ref_author="OpenAI")
     _post(db, "r2", "theo", "user:theo", now - timedelta(hours=8), now - timedelta(hours=1), kind="quote", ref="hot", ref_author="OpenAI")
     assert [o["id"] for o, _ in briefing.talked_about(db, ["swyx", "theo"], None)] == ["hot"]
+
+
+# ---------------- 발굴 계정 글 한도 (2026-12-06) ----------------
+def _xpost(db, tid, author, likes, hours=2, text="글"):
+    now = datetime.now(timezone.utc)
+    db.upsert_tweets([{"id": tid, "author": author, "text": f"{text} {tid}", "created_at": (now - timedelta(hours=hours)).isoformat(),
+                       "likes": likes, "urls": "[]", "kind": "post", "via": f"user:{author}", "platform": "x"}])
+
+
+def _x_setup(monkeypatch, added, mine=("me",)):
+    accts = [{"handle": h, "name": h, "group": "내 계정", "focus": ""} for h in mine]
+    accts += [{"handle": h, "name": h, "group": accounts.ADDED_GROUP, "focus": ""} for h in added]
+    monkeypatch.setattr(accounts, "core_accounts", lambda cfg, db: accts)
+    monkeypatch.setattr(accounts, "threads_accounts", lambda cfg, db: [])
+    monkeypatch.setattr(briefing, "rss_items", lambda *a, **k: [])
+    monkeypatch.setattr(briefing.discovery, "candidates", lambda db, limit=5: [])
+    monkeypatch.setattr(briefing, "talked_about", lambda *a, **k: [])
+
+
+def test_added_accounts_fit_a_budget_but_chosen_accounts_stay_whole(tmp_path, monkeypatch):
+    """2026-12-03~06 브리핑 네 번 실패: 발굴 계정 445개 글이 자료의 97%(240만 자). 발굴 계정 글만 한도 안으로 —
+    계정마다 반응 1등 글부터 돌아가며, 같은 차례에서는 브리핑 카드에 자주 쓰인 계정부터. 직접 고른 계정은 전부."""
+    db = _db(tmp_path)
+    _x_setup(monkeypatch, ["loud", "proven"])
+    for i in range(30):
+        _xpost(db, f"me{i}", "me", 1, text="내" * 200)
+        _xpost(db, f"loud{i}", "loud", 100 + i, text="소" * 200)
+    for i in range(3):
+        _xpost(db, f"pr{i}", "proven", 1 + i, text="실" * 200)
+    _brief(db, (datetime.now(timezone.utc) - timedelta(days=3)).date().isoformat(), datetime.now(timezone.utc) - timedelta(days=3),
+           {"items": [{"cat": "AI", "title": "카드", "links": [{"url": "https://x.com/proven/status/pr0"}]}]})
+    since = (datetime.now(timezone.utc) - timedelta(hours=20)).isoformat()
+    assert " loud0 |" in briefing.build_data({}, db, since)  # 한도 안이면 전부
+    monkeypatch.setattr(briefing, "ADDED_BUDGET", 2000)
+    data = briefing.build_data({}, db, since)
+    assert all(f" me{i} |" in data for i in range(30))
+    assert " pr2 |" in data and " pr0 |" in data       # 실적 있는 계정이 차례마다 먼저
+    assert " loud29 |" in data and " loud0 |" not in data  # 반응 큰 글부터
+    assert "(글 30개 중 반응 큰" in data
+    kept = briefing.fit_added(db, {"a": []}, budget=0)
+    assert kept == {"a": set()}
+
+
+def test_added_account_with_nothing_kept_has_no_header(tmp_path, monkeypatch):
+    db = _db(tmp_path)
+    _x_setup(monkeypatch, ["big", "tiny"], mine=())
+    _xpost(db, "b1", "big", 50, text="큰" * 900)
+    _xpost(db, "s1", "tiny", 1)
+    monkeypatch.setattr(briefing, "ADDED_BUDGET", 400)
+    data = briefing.build_data({}, db, (datetime.now(timezone.utc) - timedelta(hours=20)).isoformat())
+    assert "@big" not in data and "@tiny" not in data  # 첫 차례에서 big이 넘치면 거기서 멈춘다 (계정 순서는 장부·이름순)
+
+
+def test_added_accounts_used_in_cards_get_room_first(tmp_path, monkeypatch):
+    """같은 차례에서는 최근 8주 브리핑 카드에 쓰인 계정(장부)부터 — 이름순으로는 뒤인 zzz가 먼저 자리를 얻는다."""
+    db = _db(tmp_path)
+    _x_setup(monkeypatch, ["aaa", "zzz"], mine=())
+    _xpost(db, "101", "aaa", 50)
+    _xpost(db, "202", "zzz", 1)
+    _xpost(db, "200", "zzz", 1, hours=24 * 5)
+    day = datetime.now(timezone.utc) - timedelta(days=4)
+    _brief(db, day.date().isoformat(), day, {"items": [{"cat": "AI", "title": "카드", "links": [{"url": "https://x.com/zzz/status/200"}]}]})
+    one = len(briefing._tweet_line(db.q("SELECT * FROM tweets WHERE id='202'")[0])) + 1
+    kept = briefing.fit_added(db, {h: [(t, [briefing._tweet_line(t)]) for t in db.q(
+        "SELECT * FROM tweets WHERE author=? AND id!='200'", h)] for h in ("aaa", "zzz")}, budget=one)
+    assert kept == {"zzz": {"202"}, "aaa": set()}
