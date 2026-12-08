@@ -19,7 +19,7 @@ Windows 화면 구석에 사는 **데스크톱 브리핑 비서**. 내 PC의 로
 - Python 3.11~3.13 (없으면 설치 스크립트가 winget으로 3.12를 설치)
 - Google Chrome
 - 요약·답변용 AI 구독 하나 (별도 API 키 불필요, 설치할 때 설정 창에서 고름 → `config.toml` `[llm] provider`)
-  - **Claude** (`provider = "claude"`, 기본): Claude Code의 `claude -p`. PATH에 없으면 VS Code 확장의 claude.exe를 자동으로 찾음
+  - **Claude** (`provider = "claude"`, 기본): Claude Code의 `claude -p`. PATH에 없으면 VS Code 확장의 claude.exe를 자동으로 찾음. 추론 강도는 Claude Code 설정을 따르지 않고 `medium`으로 고정(`[llm] effort`로 바꿈). 브리핑이 10분을 넘기면 `low`로 한 번 더
   - **ChatGPT** (`provider = "codex"`): Codex CLI의 `codex exec`. 설정 창에서 설치(`winget install OpenAI.Codex`)와 `codex login`까지
   - **Gemini** (`provider = "gemini"`): Gemini CLI의 `gemini -p`. Google AI Pro 구독 또는 무료 한도. 설정 창에서 설치(Node.js + `npm i -g @google/gemini-cli`)와 Google 로그인까지
 

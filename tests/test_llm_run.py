@@ -37,3 +37,37 @@ def test_gemini_system_file_per_call(monkeypatch, tmp_path):
 def test_login_and_limit_words():
     assert llm.is_login("Invalid API key · Please run /login") and llm.is_login("401 Unauthorized")
     assert not llm.is_login("KeyError: 'author'") and not llm.is_login("id 14012")
+
+
+def _claude_calls(monkeypatch, outputs):
+    """Claude 호출 명령을 모은다. outputs: 차례로 돌려줄 (returncode, stdout, stderr)."""
+    monkeypatch.setattr(llm, "find_claude", lambda cfg: "claude")
+    seen, left = [], list(outputs)
+
+    def fake_run(cmd, input, timeout, cwd, env=None):
+        seen.append(cmd)
+        code, out, err = left.pop(0) if left else (0, "ok", "")
+        return llm.subprocess.CompletedProcess(cmd, code, out, err)
+    monkeypatch.setattr(llm, "_run", fake_run)
+    return seen
+
+
+def _effort(cmd):
+    return cmd[cmd.index("--effort") + 1] if "--effort" in cmd else None
+
+
+def test_claude_effort_is_pinned_not_inherited(monkeypatch):
+    """2026-12-07~08: Claude Code 설정(Opus 5.5 xhigh)을 그대로 따라가 브리핑이 세 번 10분을 넘겼다.
+    POPME는 추론 강도를 직접 넘긴다 — 기본 medium, [llm] effort로 바꿀 수 있고, 이 호출만 바꿀 수도 있다."""
+    seen = _claude_calls(monkeypatch, [])
+    llm.ask({}, "s", "p")
+    llm.ask({"llm": {"effort": "High"}}, "s", "p")
+    llm.ask({"llm": {"effort": "아주 세게"}}, "s", "p")  # 모르는 값은 기본으로
+    llm.ask({"llm": {"effort": "high"}}, "s", "p", effort="low")
+    assert [_effort(c) for c in seen] == ["medium", "high", "medium", "low"]
+
+
+def test_old_claude_without_effort_flag_still_works(monkeypatch):
+    seen = _claude_calls(monkeypatch, [(1, "", "error: unknown option '--effort'"), (0, "답", "")])
+    assert llm.ask({}, "s", "p") == "답"
+    assert _effort(seen[0]) == "medium" and _effort(seen[1]) is None
