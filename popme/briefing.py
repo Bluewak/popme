@@ -737,7 +737,8 @@ def make_briefing(cfg, db):
     except Exception:
         log.exception("브리핑 수 재기 실패")
     today = clock.now().strftime("%Y-%m-%d")
-    header = f"# {clock.now().strftime('%m월 %d일')} 아침 브리핑\n"
+    now = clock.now()  # strftime에 한글을 넣으면 한국어가 아닌 Windows의 Python 3.11에서 UnicodeEncodeError
+    header = f"# {now.month:02d}월 {now.day:02d}일 아침 브리핑\n"
     return today, to_markdown(header, payload), payload
 
 
