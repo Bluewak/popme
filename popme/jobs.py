@@ -1,21 +1,17 @@
 """수집 → 브리핑 파이프라인과 아침 스케줄."""
 import json
 import logging
-import socket
-import subprocess
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 
 from popme.fileio import atomic_write_text
-from popme import accounts, briefing, catalog, chrome, config, discovery, event_weather, fieldscale, funnel, llm, sources
+from popme import accounts, briefing, catalog, chrome, config, discovery, event_weather, failures, fieldscale, funnel, llm, sources
 from popme.collectors import NeedLogin, caldav, ics, threads, timetree, x, youtube
 from popme.db import DB
 
 log = logging.getLogger(__name__)
 
-# 수집 중 전용 Chrome 창이 닫혔을 때 남기는 경고 (앞부분으로 알아본다 — app.py가 「다시 모으기」 말풍선을 띄운다)
-CHROME_CLOSED = "Chrome 창이 닫혀서"
 # 수집하는 동안 전용 Chrome의 모든 페이지 아래에 띄우는 띠 — 무슨 창인지, 닫으면 안 된다는 걸 알 수 있게.
 # CDP로 붙어 있는 동안만 들어간다 (연결을 끊으면 새 페이지엔 안 붙음). 클릭은 그대로 통과
 BANNER_JS = """(() => {
@@ -33,67 +29,8 @@ BANNER_JS = """(() => {
 })()"""
 
 
-# 인터넷 확인: 이름을 찾고(DNS) 연결까지 되는지 — 2026-10-20 아침 09:00에 인터넷이 끊겨 있었는데 그대로 모아서
-# 출처 176곳 실패·X 「응답 구조가 바뀐 것 같아요」(오진)·묵은 자료로 만든 브리핑이 나왔다
-NET_HOSTS = [("www.gstatic.com", 443), ("github.com", 443), ("www.naver.com", 443)]
-OFFLINE = "인터넷이 끊겨서"
 RETRY_OFFLINE = 3  # 하루에 「연결되면 다시 모으기」를 몇 번까지
 LIST_EVERY_HOURS = 4  # 낮에 X 리스트만 읽는 간격 (스크롤 40번 ≈ 멤버 250명의 14시간치라 넉넉히)
-
-
-def online(timeout=4):
-    """인터넷이 되나: 알려진 곳 중 하나라도 이름을 찾고 연결되면 참."""
-    for host, port in NET_HOSTS:
-        try:
-            socket.create_connection((host, port), timeout=timeout).close()
-            return True
-        except OSError:
-            continue
-    return False
-
-
-def missed(names):
-    """「X·Threads는」「일정은」 — 받침에 맞는 조사까지 붙인 이름."""
-    text = "·".join(names)
-    last = text[-1]
-    batchim = "가" <= last <= "힣" and (ord(last) - 0xAC00) % 28 > 0
-    return text + ("은" if batchim else "는")
-
-
-def chrome_closed(e):
-    """수집 중에 사용자가 전용 Chrome 창을 닫아 Playwright 연결이 끊긴 오류인가."""
-    s = str(e).lower()
-    # ("disconnected"만 보면 인터넷 끊김 net::ERR_INTERNET_DISCONNECTED까지 걸려서 넣지 않는다)
-    return any(k in s for k in ("has been closed", "target closed", "browser closed", "connection closed", "econnrefused"))
-
-
-def why(e, cfg=None):
-    """수집·브리핑 오류 → 사용자에게 보일 짧은 이유. 원문은 log.exception으로 남긴다. cfg: AI 이름을 쓸 설정 (없으면 기본 공급자)."""
-    if isinstance(e, NeedLogin):
-        return str(e)
-    if isinstance(e, json.JSONDecodeError):  # AI 답이 두 번 다 JSON이 아니었다 ("Expecting ',' delimiter …")
-        return "AI 답 형식이 깨졌어요. 「브리핑만 다시 만들기」를 눌러 주세요"
-    s = str(e).lower()
-    # AI 쪽 실패는 페이지·연결 오류보다 먼저 가른다 (claude 시간 초과 문구에도 "timed out"이 들어 있다)
-    if "prompt is too long" in s or "context length" in s or "context window" in s:
-        return "브리핑 자료가 너무 많아 AI가 받지 못했어요"
-    if isinstance(e, subprocess.TimeoutExpired):
-        return "AI가 브리핑을 너무 오래 써서 멈췄어요"
-    if chrome_closed(e):
-        return "Chrome 창이 닫혔어요"
-    if "net::err_internet_disconnected" in s or "getaddrinfo" in s or "urlopen error" in s or "network" in s:
-        return "인터넷 연결이 불안정했어요"
-    if "net::err_aborted" in s:
-        return "페이지를 여는 도중에 끊겼어요"
-    if "timeout" in s or "timed out" in s:
-        return "페이지가 너무 오래 걸렸어요"
-    if llm.is_limit(s):  # config.load()를 다시 부르지 않는다 (설정 옮기기 같은 부수 효과가 있다)
-        return f"{llm.provider_name(cfg or {})} 사용 한도에 걸렸어요. 한도가 풀리면 「브리핑만 다시 만들기」를 눌러 주세요"
-    if llm.is_login(s):
-        return "AI 로그인이 풀렸어요. 트레이 → 설정 → 브리핑 AI에서 로그인해 주세요"
-    if "구조가 바뀐" in s:  # 수집기가 이미 사람 말로 쓴 경고
-        return str(e).split(" (로그에")[0]
-    return "알 수 없는 문제가 생겼어요 (popme.log에 자세히 남겼어요)"
 
 
 def calendar_source(cfg):
@@ -323,15 +260,8 @@ class Jobs:
         return Saver(self.db, users)
 
     def _fail(self, what, e):
-        """수집 경고 한 줄 (사람 말). Chrome이 닫힌 거면 CHROME_CLOSED로 시작 — 끝나고 「다시 모으기」를 띄운다.
-        인터넷이 끊긴 거면 그렇게 말한다 (빈 응답을 「X 응답 구조가 바뀐 것 같아요」로 오진하지 않게)."""
-        if not online():
-            return f"{OFFLINE} {missed([what])} 이번에 못 모았어요"
-        if chrome_closed(e):
-            if self is not None:
-                self._closed.append(what)
-            return f"{CHROME_CLOSED} {missed([what])} 이번에 못 모았어요"
-        return f"{what} 수집 실패: {why(e, getattr(self, 'cfg', None))}"
+        """수집 경고 한 줄 (failures.describe). Chrome이 닫혀 못 모은 것은 self._closed에 남는다 — 끝나고 「다시 모으기」."""
+        return failures.describe(what, e, self.cfg, self._closed)
 
     def _check_candidates(self, platform, ctx, warnings, progress):
         """발굴 1·2단계: 팔로워 기준 → 필요한 후보만 프로필을 한 번 열어 (팔로워·)꾸준함 확인 → 승인 계정 점검."""
@@ -358,7 +288,7 @@ class Jobs:
         notes = self._notes = list(self._pending_notes)  # 낮에 리스트를 읽다 생긴 것부터 (브리핑을 저장해야 비운다)
         try:
             self.state.update(running=True, warnings=[], notes=[])
-            if collect and not online():  # 처음부터 끊겨 있으면 모으지도, 묵은 자료로 브리핑을 만들지도 않는다
+            if collect and not failures.online():  # 처음부터 끊겨 있으면 모으지도, 묵은 자료로 브리핑을 만들지도 않는다
                 return self._offline(warnings, "인터넷이 연결돼 있지 않아서 모으지 않았어요. 연결되면 다시 모을게요")
             if collect:
                 try:  # 전용 Chrome이 늦게 뜨거나 안 떠도 RSS·브리핑은 이어서 (예전엔 그날 브리핑이 통째로 없었다)
@@ -371,7 +301,7 @@ class Jobs:
                 items, errs = sources.collect(feeds, self._progress)
                 self.db.upsert_items(items)
                 warnings += [f"RSS 실패 — {e}" for e in errs]
-                if len(errs) >= max(5, len(feeds) // 2) and not online():  # 모으는 도중에 끊김
+                if len(errs) >= max(5, len(feeds) // 2) and not failures.online():  # 모으는 도중에 끊김
                     return self._offline(warnings, "인터넷이 끊겨서 이번엔 거의 못 모았어요. 연결되면 다시 모을게요")
             if make_brief:
                 self._progress(f"브리핑 작성 중 ({llm.provider_name(self.cfg)})")
@@ -391,10 +321,10 @@ class Jobs:
                 self.notify("briefing", "브리핑이 준비됐어요")
             self._progress("완료" + (f" (경고 {len(warnings)}개)" if warnings else ""))
             if self._closed:  # 사용자가 창을 닫은 것 — 몰래 다시 켜지 않고, 다시 모을지 묻는다
-                self.notify("chrome_closed", f"{missed(list(dict.fromkeys(self._closed)))} 이번에 못 모았어요")
+                self.notify("chrome_closed", f"{failures.missed(list(dict.fromkeys(self._closed)))} 이번에 못 모았어요")
         except Exception as e:
             log.exception("실행 실패")
-            reason = why(e, self.cfg)
+            reason = failures.why(e, self.cfg)
             warnings.append(reason)
             self._progress(f"실패: {reason}")
             self.notify("error", f"브리핑을 못 만들었어요: {reason}")
@@ -432,7 +362,7 @@ class Jobs:
         retry = self.offline_retry and self._retries < RETRY_OFFLINE
         if self._tried == now.date() and not retry:
             return False  # 실패해도 자동 실행은 하루 한 번만 (인터넷이 끊겨 멈춘 건 빼고)
-        if not online():
+        if not failures.online():
             if self.state["status"] != "인터넷 연결을 기다리는 중":
                 self._progress("인터넷 연결을 기다리는 중")
             return False
@@ -458,7 +388,7 @@ class Jobs:
         seen = accounts.list_seen(self.cfg)
         if seen and datetime.now(timezone.utc) - seen < timedelta(hours=every):
             return False
-        if not online() or not self.lock.acquire(blocking=False):
+        if not failures.online() or not self.lock.acquire(blocking=False):
             return False
         self._list_tried = time.time()
         self.state["running"] = True  # 아침 수집(morning_tick)은 끝날 때까지 기다린다

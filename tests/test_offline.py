@@ -5,7 +5,7 @@ from datetime import datetime
 
 import pytest
 
-from popme import jobs
+from popme import failures, jobs
 
 
 class FakeDB:
@@ -30,7 +30,7 @@ def make(monkeypatch, net):
     j._notes, j._pending_notes = [], []
     j.notes = []
     j.notify = lambda kind, msg: j.notes.append((kind, msg))
-    monkeypatch.setattr(jobs, "online", lambda timeout=4: net["up"])
+    monkeypatch.setattr(failures, "online", lambda timeout=4: net["up"])
     return j
 
 
@@ -225,7 +225,7 @@ def test_pending_notes_survive_a_failed_briefing(monkeypatch, tmp_path):
     monkeypatch.setattr(jobs.catalog, "active", lambda cfg: [])
     monkeypatch.setattr(jobs.sources, "collect", lambda feeds, progress: ([], []))
     monkeypatch.setattr(jobs.briefing, "make_briefing", lambda cfg, db: (_ for _ in ()).throw(RuntimeError("한도")))
-    monkeypatch.setattr(jobs, "why", lambda e, cfg: str(e))
+    monkeypatch.setattr(failures, "why", lambda e, cfg: str(e))
     j.lock.acquire()
     j._run(make_brief=True)
     assert not j.db.saved and j._pending_notes == ["낮에 리스트 읽다 빠진 구간"]

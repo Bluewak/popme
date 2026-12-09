@@ -27,7 +27,8 @@ import webview
 from popme.fileio import atomic_write_text
 from popme import __version__, agenda, ask, briefing, catalog, chrome, config, discovery, event_weather, mail, planner, character, update, weather
 from popme.collectors import timetree
-from popme.jobs import CHROME_CLOSED, Jobs, calendar_source
+from popme.failures import CHROME_CLOSED
+from popme.jobs import Jobs, calendar_source
 from popme.pet import PetWindow, icon_image, load_images, set_app_id, set_window_icon, write_icon
 
 INTERESTS_OPEN = threading.Lock()  # 관심사 설정 창은 한 번에 하나
