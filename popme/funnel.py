@@ -8,6 +8,8 @@ import json
 import re
 from urllib.parse import urlsplit
 
+from popme.collectors import VIA_TH_SEARCH, VIA_TH_TAG, VIA_TH_USER, VIA_X_LIST, VIA_X_SEARCH, VIA_X_USER
+
 SOCIAL = {"x.com", "twitter.com", "threads.com", "threads.net"}
 HISTORY = 7       # 견줄 지난 브리핑 수 (이만큼 쌓여야 경고)
 MIN_MEAN = 5      # 평소 값이 이보다 작으면 흔들림이 커서 견주지 않는다
@@ -19,8 +21,8 @@ LABELS = {
     "받음:Threads 검색·태그": "새로 받은 Threads 검색·태그 글", "받음:RSS": "새로 받은 RSS 글",
     "카드:X·Threads 링크": "X·Threads 링크를 단 카드",
 }
-VIA_GROUP = [("user:", "X 계정"), ("list:", "X 리스트"), ("search:", "X 검색"), ("th-user:", "Threads 계정"),
-             ("th-search:", "Threads 검색·태그"), ("th-tag:", "Threads 검색·태그")]
+VIA_GROUP = [(VIA_X_USER, "X 계정"), (VIA_X_LIST, "X 리스트"), (VIA_X_SEARCH, "X 검색"), (VIA_TH_USER, "Threads 계정"),
+             (VIA_TH_SEARCH, "Threads 검색·태그"), (VIA_TH_TAG, "Threads 검색·태그")]
 
 
 def sections(data):

@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 from popme import chrome
-from popme.collectors import VIA_X_CHECK, VIA_X_LIST, VIA_X_SEARCH, VIA_X_USER, NeedLogin, dump_raw, reached_since
+from popme.collectors import VIA_X_CHECK, VIA_X_LIST, VIA_X_SEARCH, VIA_X_USER, NeedLogin, browse, dump_raw, reached_since
 
 log = logging.getLogger(__name__)
 
@@ -206,49 +206,33 @@ def _op(url):
     return url.split("?")[0].rsplit("/", 1)[-1]
 
 
-def _visit(page, url, via, scrolls, sink, ops_seen, owner=None, since=None, users=None, answered=None):
-    """owner·since를 주면 (계정 페이지) 그 계정 글이 since 이전까지 내려왔을 때 스크롤을 멈춘다.
-    users(dict)에는 응답에 실린 계정 규모를 모은다. answered(list): 계정 타임라인 응답을 정상으로 받았으면 True를 넣는다 (timeline_ok)
-    (글이 0개여도 페이지는 정상으로 본 것 — 조용한 계정)."""
-    responses, parsed = [], []  # parsed: (응답 원본, 트윗들) — 받은 응답을 차례로 풀어 둔다
+def _graphql(r):
+    return "/i/api/graphql/" in r.url and not any(s in _op(r.url) for s in SKIP_OPS)
 
-    def handler(r):
-        if "/i/api/graphql/" in r.url and not any(s in _op(r.url) for s in SKIP_OPS):
-            responses.append(r)
 
-    def drain():
-        while len(parsed) < len(responses):
-            r = responses[len(parsed)]
-            ops_seen.add(_op(r.url))
-            try:
-                data = r.json()
-            except Exception:
-                data = None
-            tweets = []
-            if data is not None:
-                walk(data, tweets, users)
-            parsed.append((r, data, tweets))
-        return [t for _, _, ts in parsed for t in ts]
+def _blocked(page):
+    return f"X 로그인이 필요해요 ({page.url})" if any(m in page.url for m in BLOCK_MARKERS) else None
 
-    page.on("response", handler)
-    done = 0
-    try:
-        page.goto(url, wait_until="domcontentloaded", timeout=45000)
-        page.wait_for_timeout(random.uniform(3000, 5000))
-        if any(m in page.url for m in BLOCK_MARKERS):
-            raise NeedLogin(f"X 로그인이 필요해요 ({page.url})")
-        for _ in range(scrolls):
-            if owner and since and reached_since(drain(), owner, since):
-                break  # 지난 브리핑 이후 글은 이미 다 받음
-            page.mouse.wheel(0, random.randint(1400, 2400))
-            page.wait_for_timeout(random.uniform(2500, 5000))
-            done += 1
-    finally:
-        page.remove_listener("response", handler)
-    if owner and since and done == scrolls and not reached_since(drain(), owner, since):
-        log.info("X %s: 스크롤 %d번으로 %s까지 못 내려감 (그 사이 앞쪽 글은 빠짐)", via, scrolls, since[:16])
-    drain()
 
+def _parse(responses, parsed, ops_seen, users, on_data=None):
+    """받은 응답 중 아직 안 푼 것을 풀어 parsed에 (응답, JSON, 트윗들)로 쌓는다. on_data(JSON): 풀린 응답마다."""
+    while len(parsed) < len(responses):
+        r = responses[len(parsed)]
+        ops_seen.add(_op(r.url))
+        try:
+            data = r.json()
+        except Exception:
+            data = None
+        tweets = []
+        if data is not None:
+            walk(data, tweets, users)
+            if on_data:
+                on_data(data)
+        parsed.append((r, data, tweets))
+
+
+def _keep(parsed, via, sink):
+    """글이 담긴 응답만 원본을 남기고, 글에 경로(via)를 붙여 sink에 넣는다 → 넣은 글 수."""
     got = 0
     for r, data, tweets in parsed:
         if not tweets:
@@ -258,6 +242,26 @@ def _visit(page, url, via, scrolls, sink, ops_seen, owner=None, since=None, user
             t["via"] = via
         sink.extend(tweets)
         got += len(tweets)
+    return got
+
+
+def _visit(page, url, via, scrolls, sink, ops_seen, owner=None, since=None, users=None, answered=None):
+    """owner·since를 주면 (계정 페이지) 그 계정 글이 since 이전까지 내려왔을 때 스크롤을 멈춘다.
+    users(dict)에는 응답에 실린 계정 규모를 모은다. answered(list): 계정 타임라인 응답을 정상으로 받았으면 True를 넣는다 (timeline_ok)
+    (글이 0개여도 페이지는 정상으로 본 것 — 조용한 계정)."""
+    responses, parsed = [], []  # parsed: (응답 원본, JSON, 트윗들) — 받은 응답을 차례로 풀어 둔다
+
+    def posts():
+        _parse(responses, parsed, ops_seen, users)
+        return [t for _, _, ts in parsed for t in ts]
+
+    reached = lambda: bool(owner and since) and reached_since(posts(), owner, since)  # 지난 브리핑 이후 글은 이미 다 받음
+    done = browse(page, url, responses, keep=_graphql, blocked=_blocked, settle=(3000, 5000), scrolls=scrolls,
+                  scroll=lambda p: p.mouse.wheel(0, random.randint(1400, 2400)), pause=(2500, 5000), stop=reached)
+    if owner and since and done == scrolls and not reached():
+        log.info("X %s: 스크롤 %d번으로 %s까지 못 내려감 (그 사이 앞쪽 글은 빠짐)", via, scrolls, since[:16])
+    posts()
+    got = _keep(parsed, via, sink)
     log.info("X %s: 트윗 %d개 (GraphQL 응답 %d개, 스크롤 %d번)", via, got, len(responses), done)
     if answered is not None and any(timeline_ok(r, data) for r, data, _ in parsed):
         answered.append(True)
@@ -295,62 +299,32 @@ def _visit_list(page, url, via, since, sink, ops_seen, users=None, meta=None):
     그 사이 글의 56%가 어느 브리핑에도 못 들어갔다(2026-11-04~18). 계정 페이지가 안 주는 리트윗도 온다."""
     responses, parsed, tops = [], [], []  # tops: 응답마다 타임라인 글의 시각
 
-    def handler(r):
-        if "/i/api/graphql/" in r.url and not any(s in _op(r.url) for s in SKIP_OPS):
-            responses.append(r)
+    def on_data(data):
+        tops.append(timeline_entries(data))
+        if meta is not None and "name" not in meta:
+            name = list_name(data, via.split(":", 1)[-1])
+            if name:
+                meta["name"] = name
 
-    def drain():
-        while len(parsed) < len(responses):
-            r = responses[len(parsed)]
-            ops_seen.add(_op(r.url))
-            try:
-                data = r.json()
-            except Exception:
-                data = None
-            tweets = []
-            if data is not None:
-                walk(data, tweets, users)
-                tops.append(timeline_entries(data))
-                if meta is not None and "name" not in meta:
-                    name = list_name(data, via.split(":", 1)[-1])
-                    if name:
-                        meta["name"] = name
-            parsed.append((r, data, tweets))
+    def last():
+        return next((d for d in reversed(tops) if d), [])
 
-    page.on("response", handler)
-    done = 0
-    try:
-        page.goto(url, wait_until="domcontentloaded", timeout=45000)
-        page.wait_for_timeout(random.uniform(3000, 5000))
-        if any(m in page.url for m in BLOCK_MARKERS):
-            raise NeedLogin(f"X 로그인이 필요해요 ({page.url})")
-        for _ in range(LIST_SCROLLS):
-            drain()
-            last = next((d for d in reversed(tops) if d), [])
-            if since and _list_reached(last, since):
-                break
-            page.evaluate("window.scrollBy(0, document.body.scrollHeight)")
-            page.wait_for_timeout(random.uniform(2500, 5000))
-            done += 1
-    finally:
-        page.remove_listener("response", handler)
-    drain()
-    last = sorted(next((d for d in reversed(tops) if d), []))
-    reached = last[len(last) // 2] if last else None  # 마지막 응답의 가운데 시각 (고정글·늦게 퍼진 리트윗 하나에 안 끌리게)
-    complete = not since or _list_reached(last, since)
+    def reached():
+        _parse(responses, parsed, ops_seen, users, on_data)
+        return bool(since) and _list_reached(last(), since)
+
+    done = browse(page, url, responses, keep=_graphql, blocked=_blocked, settle=(3000, 5000), scrolls=LIST_SCROLLS,
+                  scroll=lambda p: p.evaluate("window.scrollBy(0, document.body.scrollHeight)"), pause=(2500, 5000),
+                  stop=reached)
+    _parse(responses, parsed, ops_seen, users, on_data)
+    dates = sorted(last())
+    reached_at = dates[len(dates) // 2] if dates else None  # 마지막 응답의 가운데 시각 (고정글·늦게 퍼진 리트윗 하나에 안 끌리게)
+    complete = not since or _list_reached(dates, since)
     if not complete:
-        log.info("X 리스트: 스크롤 %d번으로 %s까지 못 내려감 (%s까지 봄)", done, since[:16], (reached or "?")[:16])
-    got = 0
-    for r, data, tweets in parsed:
-        if not tweets:
-            continue
-        dump_raw("x", f"{via}_{_op(r.url)}".replace(":", "_").replace("/", "_")[:60], data)
-        for t in tweets:
-            t["via"] = via
-        sink.extend(tweets)
-        got += len(tweets)
+        log.info("X 리스트: 스크롤 %d번으로 %s까지 못 내려감 (%s까지 봄)", done, since[:16], (reached_at or "?")[:16])
+    got = _keep(parsed, via, sink)
     log.info("X 리스트: 트윗 %d개 (GraphQL 응답 %d개, 스크롤 %d번)", got, len(responses), done)
-    return got, complete, reached, sum(1 for d in tops if d)
+    return got, complete, reached_at, sum(1 for d in tops if d)
 
 
 def collect(ctx, cfg, accounts, progress=lambda s: None, since=None, users=None, on_batch=None, since_by=None,

@@ -10,10 +10,11 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 from popme import chrome
-from popme.collectors import VIA_TH_CHECK, VIA_TH_SEARCH, VIA_TH_TAG, VIA_TH_USER, NeedLogin, dump_raw, reached_since
+from popme.collectors import VIA_TH_CHECK, VIA_TH_SEARCH, VIA_TH_TAG, VIA_TH_USER, NeedLogin, browse, dump_raw, reached_since
 
 log = logging.getLogger(__name__)
 HANGUL = re.compile(r"[가-힣]")
+LOGIN_NEEDED = "Threads 로그인이 필요해요. 트레이 메뉴 > 전용 Chrome 열기에서 로그인해 주세요."
 
 
 def is_korean(text):
@@ -76,22 +77,12 @@ def _visit(page, url, via, scrolls, sink, owner=None, since=None, users=None):
     """owner·since를 주면 (계정 페이지) 그 계정 글이 since 이전까지 내려왔을 때 스크롤을 멈춘다.
     users(dict)에는 페이지에 실린 팔로워 수를 모은다."""
     responses, from_responses = [], []
-    handler = lambda r: responses.append(r) if ("graphql" in r.url or "/api/" in r.url) else None
-    page.on("response", handler)
-    done = 0
-    try:
-        page.goto(url, wait_until="domcontentloaded", timeout=45000)
-        page.wait_for_timeout(random.uniform(4000, 6000))
-        if "/login" in page.url:
-            raise NeedLogin("Threads 로그인이 필요해요. 트레이 메뉴 > 전용 Chrome 열기에서 로그인해 주세요.")
-        for _ in range(scrolls):
-            if owner and since and reached_since(_page_posts(page, responses, from_responses, users), owner, since):
-                break  # 지난 브리핑 이후 글은 이미 다 받음
-            page.mouse.wheel(0, random.randint(1500, 2300))
-            page.wait_for_timeout(random.uniform(2500, 4500))
-            done += 1
-    finally:
-        page.remove_listener("response", handler)
+    reached = lambda: bool(owner and since) and reached_since(  # 지난 브리핑 이후 글은 이미 다 받음
+        _page_posts(page, responses, from_responses, users), owner, since)
+    blocked = lambda p: LOGIN_NEEDED if "/login" in p.url else None
+    done = browse(page, url, responses, keep=lambda r: "graphql" in r.url or "/api/" in r.url, blocked=blocked,
+                  settle=(4000, 6000), scrolls=scrolls, scroll=lambda p: p.mouse.wheel(0, random.randint(1500, 2300)),
+                  pause=(2500, 4500), stop=reached)
 
     posts = list({p["id"]: p for p in _page_posts(page, responses, from_responses, users)}.values())
     if posts:
@@ -123,7 +114,7 @@ def collect(ctx, cfg, accounts, progress=lambda s: None, since=None, users=None,
     on_batch(새 게시물들): 페이지 하나를 볼 때마다 — 중간에 끊겨도 모은 데까지 저장되게."""
     tcfg = cfg.get("threads", {})
     if not any(c["name"] == "sessionid" for c in ctx.cookies(["https://www.threads.com"])):
-        raise NeedLogin("Threads 로그인이 필요해요. 트레이 메뉴 > 전용 Chrome 열기에서 로그인해 주세요.")
+        raise NeedLogin(LOGIN_NEEDED)
     scrolls = int(tcfg.get("scrolls_per_page", 3))
     targets = [(f"https://www.threads.com/@{a}", f"{VIA_TH_USER}{a}") for a in accounts]
     targets += [(f"https://www.threads.com/search?q={quote(q)}&serp_type=default", f"{VIA_TH_SEARCH}{q}")

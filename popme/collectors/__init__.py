@@ -1,15 +1,13 @@
 import json
+import random
 import time
 
 from popme import config
 
 
-# 수집 경로 (tweets.via 접두어). 읽는 쪽(briefing.build_data의 재료 구획, discovery)은 이 이름으로 고른다.
-# 경로를 더하면 SECTION에 어느 재료 구획에 드는지 적는다 (None = 재료에 직접 넣지 않음) — tests/test_via.py가 확인한다.
+# 수집 경로 (tweets.via 접두어). 읽는 쪽(briefing 재료 구획, discovery, funnel)은 이 이름으로 고른다.
 VIA_X_USER, VIA_X_SEARCH, VIA_X_CHECK, VIA_X_LIST = "user:", "search:", "check:", "list:"
 VIA_TH_USER, VIA_TH_SEARCH, VIA_TH_TAG, VIA_TH_CHECK = "th-user:", "th-search:", "th-tag:", "th-check:"
-SECTION = {VIA_X_USER: "X 핵심 계정", VIA_X_SEARCH: "한국어 X 검색", VIA_X_CHECK: None, VIA_X_LIST: "X 핵심 계정",
-           VIA_TH_USER: "Threads 계정", VIA_TH_SEARCH: "Threads 검색·태그", VIA_TH_TAG: "Threads 검색·태그", VIA_TH_CHECK: None}
 
 
 class NeedLogin(Exception):
@@ -34,3 +32,31 @@ def dump_raw(kind: str, name: str, data, keep: int = 30):
     files = sorted(d.glob("*.json"))
     for f in files[:-keep]:
         f.unlink(missing_ok=True)
+
+
+def browse(page, url, responses, *, keep, blocked, settle, scrolls, scroll, pause, stop=lambda: False):
+    """페이지 하나를 사람 속도로 읽는다: 응답 가로채기 → 열기 → 잠깐 기다림 → 막혔으면 NeedLogin → 스크롤 반복.
+    keep(응답) → 참이면 responses에 넣는다. blocked(page) → 막혔으면 사용자에게 보일 문구, 아니면 None.
+    settle·pause: 열고 나서·스크롤마다 기다리는 시간 범위(ms). scroll(page): 스크롤 한 번.
+    stop(): 스크롤하기 전에 부른다 — 참이면 그만. 응답을 어떻게 푸는지는 부르는 쪽이 정한다. 반환: 실제 스크롤 횟수."""
+    def handler(r):
+        if keep(r):
+            responses.append(r)
+
+    page.on("response", handler)
+    done = 0
+    try:
+        page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        page.wait_for_timeout(random.uniform(*settle))
+        msg = blocked(page)
+        if msg:
+            raise NeedLogin(msg)
+        for _ in range(scrolls):
+            if stop():
+                break
+            scroll(page)
+            page.wait_for_timeout(random.uniform(*pause))
+            done += 1
+    finally:
+        page.remove_listener("response", handler)
+    return done
