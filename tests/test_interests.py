@@ -3,7 +3,7 @@ import json
 import tomllib
 from datetime import datetime, timedelta, timezone
 
-from popme import accounts, briefing, catalog, config, interests
+from popme import accounts, briefing, catalog, config, interests, material
 from popme.db import DB
 
 
@@ -148,8 +148,8 @@ def test_build_data_includes_late_seen_posts_of_rotating_accounts(monkeypatch):
     monkeypatch.setattr(accounts, "core_accounts", lambda cfg, db: [
         {"handle": h, "name": h, "group": "", "focus": ""} for h in ("old", "fresh", "busy")])
     monkeypatch.setattr(accounts, "threads_accounts", lambda cfg, db: [])
-    monkeypatch.setattr(briefing, "rss_items", lambda cfg, db, s, new_after=None: [])
-    monkeypatch.setattr(briefing.discovery, "candidates", lambda db, limit=5: [])
+    monkeypatch.setattr(material, "rss_items", lambda cfg, db, s, new_after=None: [])
+    monkeypatch.setattr(material.discovery, "candidates", lambda db, limit=5: [])
 
     def tw(i, author, created, collected, likes=100, kind="post", ref=None, via=None):
         db.upsert_tweets([{"id": i, "author": author, "text": f"글 {i} 끝", "created_at": created.isoformat(),
@@ -176,12 +176,12 @@ def test_build_data_includes_late_seen_posts_of_rotating_accounts(monkeypatch):
     tw("bl", "busy", now - timedelta(days=2), seen, likes=999)           # 구간 글이 30개여도 사이 글은 남는다
     for n in range(30):
         tw(f"bw{n}", "busy", now - timedelta(minutes=10 + n), seen)
-    data = briefing.build_data({}, db, since.isoformat(), late_since=prev.isoformat())
+    data = material.build_data({}, db, since.isoformat(), late_since=prev.isoformat())
     assert all(f"글 {i} 끝" in data for i in ("2", "4", "6", "8", "91", "92", "93", "bl"))
     assert all(f"글 {i} 끝" not in data for i in ("1", "2b", "3", "5", "7", "90", "99"))
     # 늦게 본 글은 반응 큰 순 5개: 2·8(100) + 93·92·91 — 90(50)·99(1)은 밀림
     assert sum(f"글 bw{n} 끝" in data for n in range(30)) == 30  # 계정당 개수 상한은 없앴다 (594번 중 4번만 걸렸다)
-    ask = briefing.build_data({}, db, since.isoformat())
+    ask = material.build_data({}, db, since.isoformat())
     assert "글 2 끝" not in ask and "글 bl 끝" not in ask and "글 4 끝" in ask
 
 
@@ -189,11 +189,11 @@ def test_prev_briefing_at_is_last_briefing_before_today():
     """사이 글 기준: 오늘 전 마지막 브리핑을 만든 시각 — 오늘 브리핑을 다시 만들어도 같은 기준."""
     from popme import clock
     db = _db()
-    assert briefing.prev_briefing_at(db) is None
+    assert material.prev_briefing_at(db) is None
     db.save_briefing("2000-01-01", "예전")
     old = db.briefing_for("2000-01-01")["created_at"]
     db.save_briefing(clock.now().strftime("%Y-%m-%d"), "오늘")
-    assert briefing.prev_briefing_at(db) == old
+    assert material.prev_briefing_at(db) == old
 
 
 def test_news_capped_per_person(monkeypatch, tmp_path):
@@ -202,7 +202,7 @@ def test_news_capped_per_person(monkeypatch, tmp_path):
     now = datetime.now(timezone.utc)
     db.upsert_items([{"source": "뉴스 · 손흥민", "grp": "뉴스", "url": f"https://n/{i}", "title": f"기사 {i}", "summary": "",
                       "published": (now - timedelta(minutes=i)).isoformat()} for i in range(12)])
-    got = briefing.rss_items(news(interests=["custom-soccer"]), db, (now - timedelta(days=1)).isoformat())
+    got = material.rss_items(news(interests=["custom-soccer"]), db, (now - timedelta(days=1)).isoformat())
     assert [r["title"] for r in got] == [f"기사 {i}" for i in range(catalog.NEWS_PER_FEED)]
 
 

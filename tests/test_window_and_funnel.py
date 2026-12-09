@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from popme import accounts, ask, briefing, clock, discovery, funnel
+from popme import accounts, ask, briefing, cards, clock, discovery, funnel, material, stories
 from popme.db import DB
 
 
@@ -33,10 +33,10 @@ def test_rss_fetched_just_before_a_briefing_is_not_new_again_next_day(tmp_path):
     since = prev - timedelta(hours=1)
     _item(db, "https://a/before", prev - timedelta(hours=5), prev - timedelta(minutes=10))
     _item(db, "https://a/after", prev - timedelta(hours=5), now - timedelta(hours=1))
-    got = [r["url"] for r in briefing.rss_items({"rss": []}, db, since.isoformat(), prev.isoformat())]
+    got = [r["url"] for r in material.rss_items({"rss": []}, db, since.isoformat(), prev.isoformat())]
     assert got == ["https://a/after"]
     # 질문 답변(new_after 없음)은 예전 기준 그대로
-    assert {r["url"] for r in briefing.rss_items({"rss": []}, db, since.isoformat())} == {"https://a/before", "https://a/after"}
+    assert {r["url"] for r in material.rss_items({"rss": []}, db, since.isoformat())} == {"https://a/before", "https://a/after"}
 
 
 def test_briefing_start_ignores_todays_earlier_version(tmp_path):
@@ -47,10 +47,10 @@ def test_briefing_start_ignores_todays_earlier_version(tmp_path):
     yesterday = (clock.now() - timedelta(days=1)).strftime("%Y-%m-%d")
     y_at = now - timedelta(hours=30)
     _brief(db, yesterday, y_at)
-    assert abs(briefing.briefing_start(db) - (y_at - timedelta(hours=1))) < timedelta(seconds=5)
+    assert abs(material.briefing_start(db) - (y_at - timedelta(hours=1))) < timedelta(seconds=5)
     _brief(db, today, now - timedelta(hours=2))  # 오늘 아침 앞 판
-    assert abs(briefing.briefing_start(db) - (y_at - timedelta(hours=1))) < timedelta(seconds=5)
-    assert briefing.window_start(db) > briefing.briefing_start(db)  # 수집 멈춤 기준은 예전 그대로 (오늘 판 기준)
+    assert abs(material.briefing_start(db) - (y_at - timedelta(hours=1))) < timedelta(seconds=5)
+    assert material.window_start(db) > material.briefing_start(db)  # 수집 멈춤 기준은 예전 그대로 (오늘 판 기준)
 
 
 def _tw(db, i, created, collected, via, platform="x", likes=10):
@@ -65,21 +65,21 @@ def test_threads_section_takes_only_search_paths(tmp_path, monkeypatch):
     db = _db(tmp_path)
     monkeypatch.setattr(accounts, "core_accounts", lambda cfg, db: [])
     monkeypatch.setattr(accounts, "threads_accounts", lambda cfg, db: [])
-    monkeypatch.setattr(briefing, "rss_items", lambda *a, **k: [])
-    monkeypatch.setattr(briefing.discovery, "candidates", lambda db, limit=5: [])
+    monkeypatch.setattr(material, "rss_items", lambda *a, **k: [])
+    monkeypatch.setattr(material.discovery, "candidates", lambda db, limit=5: [])
     now = datetime.now(timezone.utc)
     since = (now - timedelta(hours=21)).isoformat()
     _tw(db, "t1", now - timedelta(hours=2), now - timedelta(hours=1), "th-tag:AI", "threads")
     _tw(db, "t2", now - timedelta(hours=2), now - timedelta(hours=1), "th-list:x", "threads")  # 모르는 경로
-    data = briefing.build_data({}, db, since)
+    data = material.build_data({}, db, since)
     assert "글 t1" in data and "글 t2" not in data
 
 
 def _bare(monkeypatch, th_users=()):
     monkeypatch.setattr(accounts, "core_accounts", lambda cfg, db: [])
     monkeypatch.setattr(accounts, "threads_accounts", lambda cfg, db: list(th_users))
-    monkeypatch.setattr(briefing, "rss_items", lambda *a, **k: [])
-    monkeypatch.setattr(briefing.discovery, "candidates", lambda db, limit=5: [])
+    monkeypatch.setattr(material, "rss_items", lambda *a, **k: [])
+    monkeypatch.setattr(material.discovery, "candidates", lambda db, limit=5: [])
 
 
 def test_late_threads_tag_posts_go_in_once(tmp_path, monkeypatch):
@@ -94,10 +94,10 @@ def test_late_threads_tag_posts_go_in_once(tmp_path, monkeypatch):
     _tw(db, "shown", now - timedelta(days=3), prev - timedelta(hours=2), "th-tag:인공지능AI", "threads")
     _tw(db, "ancient", now - timedelta(days=9), now - timedelta(hours=2), "th-tag:인공지능AI", "threads")
     _tw(db, "xlate", now - timedelta(days=2), now - timedelta(hours=2), "search:0")
-    data = briefing.build_data({}, db, since, late_since=prev.isoformat())
+    data = material.build_data({}, db, since, late_since=prev.isoformat())
     assert "글 late" in data and "글 shown" not in data and "글 ancient" not in data and "글 xlate" in data
     assert "늦게 받은 며칠 전 글도 있다" in data
-    assert "글 late" not in briefing.build_data({}, db, since)  # 질문 답변(late_since 없음)은 예전 그대로
+    assert "글 late" not in material.build_data({}, db, since)  # 질문 답변(late_since 없음)은 예전 그대로
 
 
 def test_late_threads_account_posts_only_for_accounts_seen_before(tmp_path, monkeypatch):
@@ -113,7 +113,7 @@ def test_late_threads_account_posts_only_for_accounts_seen_before(tmp_path, monk
     db.conn().execute("UPDATE tweets SET collected_at=? WHERE id='old1'", ((prev - timedelta(days=4)).isoformat(),))
     db.conn().commit()
     _tw(db, "2", now - timedelta(days=2), now - timedelta(hours=2), "th-user:a2", "threads")  # a2는 처음 본 계정
-    data = briefing.build_data({}, db, since, late_since=prev.isoformat())
+    data = material.build_data({}, db, since, late_since=prev.isoformat())
     assert "글 1" in data and "글 2" not in data
 
 
@@ -126,7 +126,7 @@ def test_stories_group_same_event_titles():
         "카카오,대국민 AI 경진대회 'AI TOP 100' 3기 성료 - 뉴스드림",
         "카카오, AI 에이전트 실전 경진대회 개최…5,000명 지원해 100명 본선 진출 - 인공지능신문",
         "카카오, AI 에이전트 활용 인재 발굴…경진대회에 5000명 몰렸다 - 파이낸셜뉴스"]]
-    got = briefing.stories(rows, "AI 경진대회 개최")
+    got = stories.stories(rows, "AI 경진대회 개최")
     # 「경진대회에」·「5,000명」도 같은 낱말로 센다. 카카오 기사 5건 중 4건이 묶이고 1건은 겹침이 모자라 따로 (나뉘는 쪽으로 틀린다)
     assert [len(s) for s in got] == [4, 1, 1, 1] and all("카카오" in r["title"] for r in got[0])
     assert all("카카오" not in r["title"] for s in got[1:] for r in s if "고교생" in r["title"])  # 다른 사건은 안 섞인다
@@ -140,7 +140,7 @@ def test_stories_group_same_event_titles():
 ])
 def test_stories_do_not_merge_on_dates_query_compounds_or_english_function_words(query, titles):
     """검토 #69에서 재현된 잘못 묶임: 날짜(26일·2026년), 검색어로 시작하는 낱말(카카오톡·삼성전자), 영어 기능어(is·in·the)."""
-    got = briefing.stories([{"title": t} for t in titles], query)
+    got = stories.stories([{"title": t} for t in titles], query)
     assert [len(s) for s in got] == [1] * len(titles)
 
 
@@ -150,11 +150,11 @@ def test_searched_person_is_not_merged_into_other_events_and_same_event_groups()
                                    "Why Son Heung-min is the best in the MLS",
                                    "What is next for Inter Miami in the playoffs",
                                    "LAFC to host Inter Miami in the West final"]]
-    got = briefing.stories(rows, "Son Heung-min")
+    got = stories.stories(rows, "Son Heung-min")
     assert any(len(s) == 1 and "Son Heung-min" in s[0]["title"] for s in got)
     same = [{"title": "Anthropic raises $30 billion at $380 billion valuation"},
             {"title": "Anthropic closes $30 billion round, valuation hits $380 billion"}]
-    assert [len(s) for s in briefing.stories(same, "OpenAI")] == [2]
+    assert [len(s) for s in stories.stories(same, "OpenAI")] == [2]
 
 
 @pytest.mark.parametrize("title, period", [("삼성전자, 3분기 영업이익 10조 돌파 - 매체", "3분기"),
@@ -163,7 +163,7 @@ def test_searched_person_is_not_merged_into_other_events_and_same_event_groups()
                                            ("카카오, 26일 카카오톡 업데이트 - 매체", "26일")])
 def test_period_words_do_not_count(title, period):
     """날짜·기간 낱말은 세지 않는다 — 같은 날 다른 회사 실적이 이것만으로 묶이지 않게 (2차 검토 #69)."""
-    words = briefing._title_words(title)
+    words = stories._title_words(title)
     assert period not in words
     assert len(words) >= 2  # 기간 낱말만 빠지고 나머지는 남는다
 
@@ -181,7 +181,7 @@ def test_merged_story_line_shows_the_other_titles(tmp_path, monkeypatch):
     feed = {"id": "news:world:Tesla", "name": "뉴스 · Tesla (해외)", "group": "뉴스", "cap": 5, "interests": {}}
     monkeypatch.setattr(catalog, "active", lambda cfg: [feed])
     monkeypatch.setattr(catalog, "caps", lambda cfg: {"뉴스": 13})
-    got = [r["title"] for r in briefing.rss_items({"news": {}}, db, (now - timedelta(days=1)).isoformat())]
+    got = [r["title"] for r in material.rss_items({"news": {}}, db, (now - timedelta(days=1)).isoformat())]
     line = " ".join(got)
     assert "Cybertruck" in line and line.count("Model Y vehicles over seatbelt issue") <= 2  # 같은 제목은 한 번 더 안 붙인다
 
@@ -200,7 +200,7 @@ def test_news_search_keeps_biggest_story_over_latest_singles(tmp_path, monkeypat
     feed = {"id": "news:kr:AI 경진대회 개최", "name": "뉴스 · AI 경진대회 개최", "group": "뉴스", "cap": 5, "interests": {}}
     monkeypatch.setattr(catalog, "active", lambda cfg: [feed])
     monkeypatch.setattr(catalog, "caps", lambda cfg: {"뉴스": 13})
-    got = [r["title"] for r in briefing.rss_items({"news": {}}, db, (now - timedelta(days=1)).isoformat())]
+    got = [r["title"] for r in material.rss_items({"news": {}}, db, (now - timedelta(days=1)).isoformat())]
     assert len(got) == 5 and got[0].startswith("카카오 TOP 100") and got[0].endswith("(같은 소식 기사 3건)")
     assert "경운대 경진대회 열려 - 매체5" not in got  # 단발 기사 중 가장 오래된 것이 빠진다
 
@@ -216,7 +216,7 @@ def test_verdict_found_anywhere_near_the_start():
 def test_question_data_names_the_briefing_date(tmp_path, monkeypatch):
     db = _db(tmp_path)
     monkeypatch.setattr(ask.search, "find", lambda db, kw, since, until: ("", {}))
-    monkeypatch.setattr(briefing, "build_data", lambda *a, **k: "자료")
+    monkeypatch.setattr(material, "build_data", lambda *a, **k: "자료")
     yesterday = (clock.now() - timedelta(days=1)).strftime("%Y-%m-%d")
     _brief(db, yesterday, datetime.now(timezone.utc) - timedelta(days=1))
     data, _ = ask.ask_data({}, db, ["x"])
@@ -271,9 +271,9 @@ def _material(monkeypatch, db, handles, since, late_since=None):
     monkeypatch.setattr(accounts, "core_accounts",
                         lambda cfg, db: [{"handle": h, "name": h, "group": "g", "focus": "f"} for h in handles])
     monkeypatch.setattr(accounts, "threads_accounts", lambda cfg, db: [])
-    monkeypatch.setattr(briefing, "rss_items", lambda *a, **k: [])
-    monkeypatch.setattr(briefing.discovery, "candidates", lambda db, limit=5: [])
-    return briefing.build_data({}, db, since.isoformat(), late_since=late_since)
+    monkeypatch.setattr(material, "rss_items", lambda *a, **k: [])
+    monkeypatch.setattr(material.discovery, "candidates", lambda db, limit=5: [])
+    return material.build_data({}, db, since.isoformat(), late_since=late_since)
 
 
 def test_quote_carries_its_original(tmp_path, monkeypatch):
@@ -312,7 +312,7 @@ def test_talked_about_needs_two_watched_people_and_a_fresh_reaction(tmp_path, mo
     _post(db, "stale", "y1", "user:swyx", now - timedelta(days=3), old)
     for k, h in (("t1", "swyx"), ("t2", "theo")):
         _post(db, k, h, f"user:{h}", now - timedelta(days=2), old, kind="quote", ref="stale", ref_author="y1")
-    got = briefing.talked_about(db, ["swyx", "theo"], prev.isoformat())
+    got = material.talked_about(db, ["swyx", "theo"], prev.isoformat())
     assert [(o["id"], sorted(who)) for o, who in got] == [("hot", ["swyx", "theo"])]
     data = _material(monkeypatch, db, ["swyx", "theo"], now - timedelta(hours=21), late_since=prev.isoformat())
     assert data.startswith("# 여러 사람이 반응한 글")
@@ -341,7 +341,7 @@ def test_talked_about_counts_reactions_seen_on_the_list(tmp_path):
     _post(db, "hot", "OpenAI", "list:1", now - timedelta(hours=9), now - timedelta(hours=1))
     _post(db, "r1", "swyx", "list:1", now - timedelta(hours=8), now - timedelta(hours=1), kind="quote", ref="hot", ref_author="OpenAI")
     _post(db, "r2", "theo", "user:theo", now - timedelta(hours=8), now - timedelta(hours=1), kind="quote", ref="hot", ref_author="OpenAI")
-    assert [o["id"] for o, _ in briefing.talked_about(db, ["swyx", "theo"], None)] == ["hot"]
+    assert [o["id"] for o, _ in material.talked_about(db, ["swyx", "theo"], None)] == ["hot"]
 
 
 # ---------------- 발굴 계정 글 한도 (2026-12-06) ----------------
@@ -356,9 +356,9 @@ def _x_setup(monkeypatch, added, mine=("me",)):
     accts += [{"handle": h, "name": h, "group": accounts.ADDED_GROUP, "focus": ""} for h in added]
     monkeypatch.setattr(accounts, "core_accounts", lambda cfg, db: accts)
     monkeypatch.setattr(accounts, "threads_accounts", lambda cfg, db: [])
-    monkeypatch.setattr(briefing, "rss_items", lambda *a, **k: [])
-    monkeypatch.setattr(briefing.discovery, "candidates", lambda db, limit=5: [])
-    monkeypatch.setattr(briefing, "talked_about", lambda *a, **k: [])
+    monkeypatch.setattr(material, "rss_items", lambda *a, **k: [])
+    monkeypatch.setattr(material.discovery, "candidates", lambda db, limit=5: [])
+    monkeypatch.setattr(material, "talked_about", lambda *a, **k: [])
 
 
 def test_added_accounts_fit_a_budget_but_chosen_accounts_stay_whole(tmp_path, monkeypatch):
@@ -374,14 +374,14 @@ def test_added_accounts_fit_a_budget_but_chosen_accounts_stay_whole(tmp_path, mo
     _brief(db, (datetime.now(timezone.utc) - timedelta(days=3)).date().isoformat(), datetime.now(timezone.utc) - timedelta(days=3),
            {"items": [{"cat": "AI", "title": "카드", "links": [{"url": "https://x.com/proven/status/pr0"}]}]})
     since = (datetime.now(timezone.utc) - timedelta(hours=20)).isoformat()
-    assert " loud0 |" in briefing.build_data({}, db, since)  # 한도 안이면 전부
-    monkeypatch.setattr(briefing, "ADDED_BUDGET", 2000)
-    data = briefing.build_data({}, db, since)
+    assert " loud0 |" in material.build_data({}, db, since)  # 한도 안이면 전부
+    monkeypatch.setattr(material, "ADDED_BUDGET", 2000)
+    data = material.build_data({}, db, since)
     assert all(f" me{i} |" in data for i in range(30))
     assert " pr2 |" in data and " pr0 |" in data       # 실적 있는 계정이 차례마다 먼저
     assert " loud29 |" in data and " loud0 |" not in data  # 반응 큰 글부터
     assert "(글 30개 중 반응 큰" in data
-    kept = briefing.fit_added(db, {"a": []}, budget=0)
+    kept = material.fit_added(db, {"a": []}, budget=0)
     assert kept == {"a": set()}
 
 
@@ -390,8 +390,8 @@ def test_added_account_with_nothing_kept_has_no_header(tmp_path, monkeypatch):
     _x_setup(monkeypatch, ["big", "tiny"], mine=())
     _xpost(db, "b1", "big", 50, text="큰" * 900)
     _xpost(db, "s1", "tiny", 1)
-    monkeypatch.setattr(briefing, "ADDED_BUDGET", 400)
-    data = briefing.build_data({}, db, (datetime.now(timezone.utc) - timedelta(hours=20)).isoformat())
+    monkeypatch.setattr(material, "ADDED_BUDGET", 400)
+    data = material.build_data({}, db, (datetime.now(timezone.utc) - timedelta(hours=20)).isoformat())
     assert "@big" not in data and "@tiny" not in data  # 첫 차례에서 big이 넘치면 거기서 멈춘다 (계정 순서는 장부·이름순)
 
 
@@ -404,8 +404,8 @@ def test_added_accounts_used_in_cards_get_room_first(tmp_path, monkeypatch):
     _xpost(db, "200", "zzz", 1, hours=24 * 5)
     day = datetime.now(timezone.utc) - timedelta(days=4)
     _brief(db, day.date().isoformat(), day, {"items": [{"cat": "AI", "title": "카드", "links": [{"url": "https://x.com/zzz/status/200"}]}]})
-    one = len(briefing._tweet_line(db.q("SELECT * FROM tweets WHERE id='202'")[0])) + 1
-    kept = briefing.fit_added(db, {h: [(t, [briefing._tweet_line(t)]) for t in db.q(
+    one = len(material._tweet_line(db.q("SELECT * FROM tweets WHERE id='202'")[0])) + 1
+    kept = material.fit_added(db, {h: [(t, [material._tweet_line(t)]) for t in db.q(
         "SELECT * FROM tweets WHERE author=? AND id!='200'", h)] for h in ("aaa", "zzz")}, budget=one)
     assert kept == {"zzz": {"202"}, "aaa": set()}
 
@@ -418,16 +418,16 @@ def test_total_budget_shrinks_added_share(tmp_path, monkeypatch):
         _xpost(db, f"me{i}", "me", 1, text="내" * 300)
         _xpost(db, f"loud{i}", "loud", 100 + i, text="소" * 300)
     since = (datetime.now(timezone.utc) - timedelta(hours=20)).isoformat()
-    full = briefing.build_data({}, db, since)
+    full = material.build_data({}, db, since)
     assert all(f" loud{i} |" in full for i in range(10))
     mine = sum(len(l) + 1 for l in full.split("\n") if " me" in l and "♥" in l)
-    monkeypatch.setattr(briefing, "TOTAL_BUDGET", mine + 1200)  # 발굴 몫은 글 서너 개
-    data = briefing.build_data({}, db, since)
+    monkeypatch.setattr(material, "TOTAL_BUDGET", mine + 1200)  # 발굴 몫은 글 서너 개
+    data = material.build_data({}, db, since)
     assert all(f" me{i} |" in data for i in range(10))
     assert " loud9 |" in data and " loud0 |" not in data
     assert data.index("## @me") < data.index("## @loud") < len(data)  # X 구획 자리는 그대로
-    monkeypatch.setattr(briefing, "TOTAL_BUDGET", 10)  # 직접 고른 계정만으로 넘쳐도 그 글은 자르지 않는다
-    data = briefing.build_data({}, db, since)
+    monkeypatch.setattr(material, "TOTAL_BUDGET", 10)  # 직접 고른 계정만으로 넘쳐도 그 글은 자르지 않는다
+    data = material.build_data({}, db, since)
     assert all(f" me{i} |" in data for i in range(10)) and "@loud" not in data
 
 
@@ -435,13 +435,13 @@ def test_briefing_retries_once_with_low_effort_on_timeout(tmp_path, monkeypatch)
     """Claude가 10분을 넘기면 추론 강도를 낮춰 한 번만 다시. Codex·Gemini는 그대로 실패."""
     import subprocess
     db = _db(tmp_path)
-    monkeypatch.setattr(briefing, "build_data", lambda *a, **k: "")
+    monkeypatch.setattr(material, "build_data", lambda *a, **k: "")
     monkeypatch.setattr(briefing, "_fill", lambda *a, **k: "규칙")
     monkeypatch.setattr(briefing, "rules_for", lambda cfg: {})
     monkeypatch.setattr(briefing.catalog, "user_tools", lambda cfg: "")
     monkeypatch.setattr(briefing.catalog, "chosen", lambda cfg: [])
     monkeypatch.setattr(briefing, "fix_titles", lambda cfg, p: p)
-    monkeypatch.setattr(briefing, "clean_items", lambda raw, data, tags: {"items": [{"title": "t"}]})
+    monkeypatch.setattr(cards, "clean_items", lambda raw, data, tags: {"items": [{"title": "t"}]})
     monkeypatch.setattr(briefing, "to_markdown", lambda h, p: h)
     monkeypatch.setattr(briefing.funnel, "measure", lambda *a: {})
     calls = []

@@ -25,7 +25,7 @@ import pystray
 import webview
 
 from popme.fileio import atomic_write_text
-from popme import __version__, agenda, ask, briefing, calendars, catalog, chrome, config, discovery, event_weather, mail, planner, character, update, weather
+from popme import __version__, agenda, ask, briefing, calendars, cards, catalog, chrome, config, discovery, event_weather, mail, material, planner, character, update, weather
 from popme.collectors import timetree
 from popme.failures import CHROME_CLOSED
 from popme.jobs import Jobs
@@ -272,7 +272,7 @@ class Api:
         """상황에 맞는 멘트 종류를 가중치로 골라 한 줄 말한다."""
         db = self._jobs.db
         today_lines = briefing.today_character_lines(db)
-        items, _ = briefing.events_block(db, self._jobs.cfg)
+        items, _ = material.events_block(db, self._jobs.cfg)
         today = [e for e in items if e["day"].startswith("오늘") and not e["holiday"]]
         tomorrow = [e for e in items if e["day"].startswith("내일") and not e["holiday"]]
         heads = self._headlines()  # get_briefing()을 부르면 일정·메일·카드 전부를 다시 만들었다 (제목만 필요)
@@ -387,14 +387,14 @@ class Api:
         b = self._jobs.db.latest_briefing()
         if not b:
             return []
-        payload = briefing.load_payload(b)
+        payload = cards.load_payload(b)
         if payload:
-            return [{**h, "html": html.escape(h["md"])} for h in briefing.headlines_from(payload["items"])]
+            return [{**h, "html": html.escape(h["md"])} for h in cards.headlines_from(payload["items"])]
         heads, _ = briefing.split_headlines(briefing.strip_schedule(b["markdown"]).partition("\n")[2])
         return [{**h, "html": _inline_md(h["md"])} for h in heads]
 
     def get_briefing(self):
-        items, _ = briefing.events_block(self._jobs.db, self._jobs.cfg)
+        items, _ = material.events_block(self._jobs.db, self._jobs.cfg)
         agenda_items = [e for e in items if not e["day"].startswith("모레")]
         # 밤사이(어제 18시부터) 중요 메일 — AI 요약을 거치지 않고 메일 DB에서 바로 보여준다
         mails = mail.for_ui(self._jobs.db.mails(mail.overnight_since(), important_only=True)) if self._mail else None
@@ -403,16 +403,16 @@ class Api:
             return {"title": "아직 브리핑이 없어요", "agenda": agenda_items, "mails": mails, "headlines": [], "details": "",
                     "none": True, "news": self._news_state()}
         title, _, body = briefing.strip_schedule(b["markdown"]).partition("\n")
-        payload = briefing.load_payload(b)
+        payload = cards.load_payload(b)
         if payload:  # 카드 형식: 화면이 카드를 직접 그림
-            heads = briefing.headlines_from(payload["items"])
+            heads = cards.headlines_from(payload["items"])
             return {
                 "title": title.lstrip("# ").strip(),
                 "agenda": agenda_items,
                 "mails": mails,
                 "headlines": [{**h, "html": html.escape(h["md"])} for h in heads],
-                "items": briefing.for_view(payload),
-                "cats": briefing.CATS,  # 분류 칸 이름은 briefing.py 한곳에서 (화면에 따로 적지 않는다)
+                "items": cards.for_view(payload),
+                "cats": cards.CATS,  # 분류 칸 이름은 cards.py 한곳에서 (화면에 따로 적지 않는다)
                 "date": b["date"],
                 "details": "",
                 "news": self._news_state(),
@@ -475,7 +475,7 @@ class Api:
     def set_card_tags(self, date, index, tags):
         """펼친 카드의 관심사 태그를 고친다 (그 카드에만 저장, 다음 브리핑에 배우지는 않음)."""
         b = self._jobs.db.briefing_for(date)
-        payload = briefing.load_payload(b)
+        payload = cards.load_payload(b)
         if not payload or not (0 <= int(index) < len(payload["items"])):
             return False
         known = catalog.tags()
@@ -489,7 +489,7 @@ class Api:
         return True
 
     def get_events(self):
-        items, _ = briefing.events_block(self._jobs.db, self._jobs.cfg)
+        items, _ = material.events_block(self._jobs.db, self._jobs.cfg)
         return items
 
     def get_persona(self):

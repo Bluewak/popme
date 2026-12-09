@@ -2,7 +2,7 @@
 페이지를 어떻게 읽는지는 popme/collectors/x.py·threads.py, 언제 무엇을 같이 돌리는지는 popme/jobs.py."""
 import logging
 
-from popme import accounts, briefing, discovery, fieldscale
+from popme import accounts, discovery, fieldscale, material
 from popme.collectors import NeedLogin, threads, x
 
 log = logging.getLogger(__name__)
@@ -31,7 +31,7 @@ def collect_x(ctx, cfg, db, notes, warnings, progress, fail):
     """X: 볼 계정 고르기 → 계정 페이지·검색·리스트 읽기 → 리스트 정리 → 발굴 → 후보 확인. 실패는 warnings에 한 줄로 (밖으로 안 나간다).
     notes: 수집 상태(빠진 구간 등). fail(무엇, 오류) → 경고 문구."""
     try:
-        since = briefing.window_start(db).isoformat()  # 이보다 오래된 글까지 내려오면 스크롤 멈춤
+        since = material.window_start(db).isoformat()  # 이보다 오래된 글까지 내려오면 스크롤 멈춤
         # 30개가 넘으면 관심사 계정은 돌아가며 — 그 계정들은 지난번에 본 시각까지 내려 본다 (since_by)
         handles, since_by = accounts.x_plan(cfg, db, since, gaps=notes)
         users = {}  # 응답에 실려 오는 계정 규모 (발굴 인기 기준용)
@@ -90,7 +90,7 @@ def read_x_list(ctx, cfg, db, since, progress=lambda s: None):
 def collect_threads(ctx, cfg, db, notes, warnings, progress, fail):
     try:
         th_users = accounts.threads_accounts(cfg, db)
-        since = briefing.window_start(db).isoformat()
+        since = material.window_start(db).isoformat()
         users = {}  # 계정 페이지에 실려 오는 팔로워 수 (발굴 인기 기준용)
         saver = Saver(db, users)
         threads.collect(ctx, cfg, th_users, progress, since, users, on_batch=saver)

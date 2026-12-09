@@ -194,7 +194,7 @@ def test_run_list_keeps_gaps_for_the_next_briefing_and_frees_the_lock(monkeypatc
     j.cfg = {"x": {"list_url": "https://x.com/i/lists/123456789"}, "chrome": {"minimize_while_collecting": False}}
     j.state["status"] = "완료"
     monkeypatch.setattr(jobs.chrome, "ensure_chrome", lambda port: None)
-    monkeypatch.setattr(jobs.briefing, "window_start", lambda db: datetime(2026, 12, 1))
+    monkeypatch.setattr(jobs.material, "window_start", lambda db: datetime(2026, 12, 1))
     monkeypatch.setattr(social.accounts, "list_since", lambda cfg, since: since)
     marked = []
     monkeypatch.setattr(social.accounts, "mark_x_visited", lambda v: marked.extend(v))

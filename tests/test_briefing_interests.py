@@ -3,7 +3,7 @@ import json
 import re
 import tomllib
 
-from popme import briefing, catalog, config
+from popme import briefing, cards, catalog, config, material
 from popme.db import DB
 
 
@@ -45,31 +45,31 @@ def test_two_interests_join_criteria_and_ask_tags():
     assert "[AI 코딩]" in text and "[데이터]" in text
     assert '- tags: 이 카드가 어느 관심사 이야기인지 0~2개, 이 중에서만: "AI 코딩", "데이터"' in text
     assert '"tags": ["AI 코딩"]' in text
-    assert all(c in text for c in briefing.CATS)
+    assert all(c in text for c in cards.CATS)
 
 
 def test_clean_items_keeps_only_chosen_tags_and_maps_old_cats():
     raw = {"items": [{"title": "가", "cat": "업데이트", "tags": ["데이터", "모르는 태그", "데이터", "AI 코딩"]},
                      {"title": "나", "cat": "새 모델·도구"}]}
-    two = briefing.clean_items(raw, "", ["AI 코딩", "데이터"])["items"]
+    two = cards.clean_items(raw, "", ["AI 코딩", "데이터"])["items"]
     assert two[0]["cat"] == "업데이트·단종" and two[0]["tags"] == ["데이터", "AI 코딩"]
     assert two[1]["tags"] == []
-    one = briefing.clean_items(raw, "", ["데이터"])["items"]
+    one = cards.clean_items(raw, "", ["데이터"])["items"]
     assert [it["tags"] for it in one] == [["데이터"], ["데이터"]]  # 관심사가 하나면 모든 카드에
-    assert [it["tags"] for it in briefing.clean_items(raw, "")["items"]] == [[], []]
+    assert [it["tags"] for it in cards.clean_items(raw, "")["items"]] == [[], []]
 
 
 def test_old_briefings_shown_in_new_cats():
     old = {"items": [{"cat": c, "title": c} for c in ["혜택", "업데이트", "흐름", "오픈소스", "커뮤니티", "발굴"]]}
-    view = briefing.for_view(old)
+    view = cards.for_view(old)
     assert [it["cat"] for it in view] == ["혜택·비용", "업데이트·단종", "방법·흐름", "새 모델·도구", "사례·커뮤니티", "발굴"]
     assert all(it["tags"] == [] for it in view)
     assert old["items"][0]["cat"] == "혜택"  # 저장된 건 그대로
 
 
 def test_feed_tags_hint_only_for_partly_shared_feeds():
-    assert briefing.feed_tags(news("ai-coding")) == {}
-    hint = briefing.feed_tags(news("ai-coding", "data-science"))
+    assert material.feed_tags(news("ai-coding")) == {}
+    hint = material.feed_tags(news("ai-coding", "data-science"))
     assert hint["Claude Code 릴리스"] == " · AI 코딩"
     assert "GeekNews" not in hint  # 둘 다 쓰는 출처는 단서가 안 된다
     ds_only = [f["name"] for f in catalog.active(news("data-science")) if "ai-coding" not in f["interests"]]
@@ -93,4 +93,4 @@ def test_card_tags_saved_on_that_briefing_only(tmp_path):
     before = db.briefing_for("2026-10-17")["created_at"]
     db.save_briefing_items("2026-10-17", json.dumps({"items": [{"title": "가", "tags": ["데이터"]}], "lines": []}))
     b = db.briefing_for("2026-10-17")
-    assert briefing.load_payload(b)["items"][0]["tags"] == ["데이터"] and b["created_at"] == before
+    assert cards.load_payload(b)["items"][0]["tags"] == ["데이터"] and b["created_at"] == before

@@ -23,7 +23,7 @@ def boom(*a, **k):
 
 
 def test_collect_x_failure_stays_inside(monkeypatch):
-    monkeypatch.setattr(social.briefing, "window_start", lambda db: datetime(2026, 12, 1))
+    monkeypatch.setattr(social.material, "window_start", lambda db: datetime(2026, 12, 1))
     monkeypatch.setattr(social.accounts, "x_plan", lambda cfg, db, since, gaps=None: ([], {}))
     monkeypatch.setattr(social.accounts, "list_since", lambda cfg, since: since)
     monkeypatch.setattr(social.accounts, "mark_x_visited", lambda v: None)

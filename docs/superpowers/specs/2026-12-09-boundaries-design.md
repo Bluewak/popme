@@ -88,6 +88,33 @@ X보다 먼저 같은 Chrome 연결을 쓰는 단계라 이번 PR의 위험을 �
   모든 SQL을 `db.py`로 옮기지는 않는다 (`DB`가 거대해진다). 시작할 때 겹치는 조회 목록부터 만든다.
 - `ask.py`가 `briefing`을 통째로 가져오는 대신 필요한 쪽만 가져온다.
 
+#### PR2 자세한 설계 (2026-12-09, PR1 머지 뒤)
+`briefing.py`(800줄)는 네 가지 일을 한다. 함수가 서로 부르는 관계와 바깥 사용처를 따라 넷으로 나눈다.
+
+| 새 자리 | 하는 일 | 옮겨 오는 것 | 바깥 사용처 |
+|---|---|---|---|
+| `popme/material.py` (약 360줄) | DB에서 브리핑·질문 답변 재료 모으기 | `events_block`, `prev_briefing_at`, `window_start`, `briefing_start`, `late_posts`, `late_lines`, `threads_late`, `quoted_original`, `talked_about`, `fit_added`, `build_data`, `feed_tags`, `rss_items`, 도우미(`_local`, `_tweet_line`, `_clip`, `_status`, `_post_lines`), 상수(`BADGE`, `SEARCH_*`, `TALKED_*`, `ADDED_BUDGET`, `TOTAL_BUDGET`) | app, ask, jobs, social |
+| `popme/stories.py` (약 75줄) | 같은 소식 묶기 (RSS 글 제목으로) | `stories`, `_same_story`, `_title_words`, `_bare_title`, `_other_titles`, 상수(`_WORD`, `STORY_STOP`, `_JOSA`, `EN_STOP`, `_DATEISH`, `OTHER_TITLES`) | material |
+| `popme/cards.py` (약 110줄) | 소식 카드 형식: 8칸, AI가 준 카드 검사·정리, 저장된 카드 보여 주기 | `CATS`, `OLD_CATS`, `VERSION_RE`, `title_problems`, `_short` → `short`, `clean_items`, `headlines_from`, `load_payload`, `for_view` | app, ask, briefing |
+| `popme/briefing.py` (약 250줄로 줄어듦) | AI에게 브리핑 쓰게 하기와 마크다운 | 프롬프트(`SYSTEM`, `TITLE_RULES`, `BRIEFING_RULES`, `TITLE_FIX`), `interests_for_brief`, `rules_for`, `_fill`, `parse_json`, `fix_titles`, `make_briefing`, `to_markdown`, `GROUPS`, `split_headlines`, `pop_section`, `today_character_lines`, `strip_schedule`, `RETRY_EFFORT` | jobs, app, ask |
+
+- `DATE_RE`는 `briefing`에서 쓰이지 않고 `ask`만 쓴다 → `ask.py`로.
+- `ask.py` 첫 줄 독스트링의 「briefing 모듈 이름으로 부른다 — 테스트가 briefing.build_data를 바꿔 끼운다」는 `material`로 고친다.
+- `make_briefing`은 `material.build_data`, `cards.clean_items` 등을 모듈 이름으로 부른다. 테스트가 `briefing.build_data` 등을
+  바꿔 끼우던 곳은 `material.build_data` 등으로 고친다 (`build_data` 3곳, `rss_items` 5곳, `talked_about`·`clean_items`·`to_markdown`·`fix_titles`·`rules_for`·`_fill` 각 1곳).
+- 의존 방향: `material` → `stories`, `briefing` → `material`·`cards`. `cards`와 `stories`는 다른 브리핑 모듈을 가져오지 않는다.
+
+**SQL 모으기는 이번 PR에서 뺀다.** 겹치는 조회를 세어 보니 모듈 사이에 겹치는 것은 거의 없었다.
+`briefing`과 `discovery` 사이에 같은 조회는 없다. 같은 모듈 안 중복(글 id로 찾기 2곳, 작성자 마지막 글 시각 2곳)과
+`briefings.items` 읽기(`discovery` 2곳·`funnel` 2곳·`search` 1곳, 조건이 다 다름)뿐이라 `db.py`로 옮겨도 경계가 더 또렷해지지 않는다.
+
+**PR2 확인 방법**
+1. 옮기기 전에 main에서 `make_briefing`의 동작 고정 테스트를 만든다: 가짜 `llm.ask`가 받은 프롬프트 전문(재료 포함)과 저장된 마크다운·카드 JSON을
+   기록해, 옮긴 뒤 글자 하나까지 같은지 본다. 재료는 임시 DB에 X·Threads·RSS·일정·늦은 글·발굴 후보를 조금씩 넣어 모든 구획이 나오게 한다.
+2. `pytest` 전부 통과, 옛 이름(`briefing.build_data`, `briefing.rss_items`, `briefing.stories`, `briefing.clean_items`, `briefing.for_view`,
+   `briefing._short`, `briefing.DATE_RE` 등)이 남지 않았는지 `grep`.
+3. 머지 뒤 첫 아침 브리핑이 평소처럼 만들어졌는지 (카드 수·「수집 상태」) 본다.
+
 ### PR3 — 화면 경계 (경계만, 시작할 때 자세히)
 - `app.py`의 `Api`(약 600줄)에서 캐릭터 행동·말풍선 루프(`_behavior_loop`, `_chatter`, `_say` 등)와
   알림(`_alert`, `_alert_loop`, `_update_loop`)을 떼어 낸다. `Api`는 화면 JS와 이어 주는 얇은 층으로 남긴다.
