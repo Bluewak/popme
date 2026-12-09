@@ -341,7 +341,7 @@ function agendaHtml(rows) {
   return h || `<span class="muted">일정 없음</span>`;
 }
 
-let CATS = ["전체"];  // 분류 칸: get_briefing의 cats (briefing.CATS)로 채운다
+let CATS = ["전체"];  // 분류 칸: get_briefing의 cats (cards.CATS)로 채운다
 let briefCat = "전체", briefLow = false, briefData = null, briefTag = "", briefGone = false, ipMenu = false;
 let headEdit = false;  // 태그 줄 「편집하기」: 이때만 태그를 고치고 빼고 더한다
 const openCards = new Set();  // 다시 그려도 펼친 카드는 펼친 채로
