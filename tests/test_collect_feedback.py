@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from popme import failures, jobs
+from popme import failures, jobs, social
 from popme.collectors import NeedLogin, x
 
 
@@ -159,7 +159,7 @@ def test_saver_writes_each_profile_once_unless_changed():
     calls = []
     db = SimpleNamespace(upsert_tweets=lambda b: None, upsert_profiles=lambda ps: calls.append([p["handle"] for p in ps]))
     users = {"a": {"handle": "a", "followers": 1}, "b": {"handle": "b", "followers": 2}}
-    save = jobs.Saver(db, users)
+    save = social.Saver(db, users)
     save([])
     save([])  # 그대로면 다시 안 쓴다
     users["c"] = {"handle": "c", "followers": 3}

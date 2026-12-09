@@ -6,8 +6,8 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from popme.fileio import atomic_write_text
-from popme import accounts, briefing, calendars, catalog, chrome, config, discovery, failures, fieldscale, funnel, llm, sources
-from popme.collectors import NeedLogin, threads, x, youtube
+from popme import accounts, briefing, calendars, catalog, chrome, config, discovery, failures, funnel, llm, social, sources
+from popme.collectors import NeedLogin, x, youtube
 from popme.db import DB
 
 log = logging.getLogger(__name__)
@@ -31,24 +31,6 @@ BANNER_JS = """(() => {
 
 RETRY_OFFLINE = 3  # 하루에 「연결되면 다시 모으기」를 몇 번까지
 LIST_EVERY_HOURS = 4  # 낮에 X 리스트만 읽는 간격 (스크롤 40번 ≈ 멤버 250명의 14시간치라 넉넉히)
-
-
-class Saver:
-    """수집 페이지마다 부르는 중간 저장 (on_batch). 계정 규모(users)는 바뀐 것만 저장한다 — 예전엔 페이지마다 그때까지
-    모은 계정 전부를 다시 저장해서(수백~천여 명 × 페이지 30개) 쓰기가 제곱으로 늘었다. flush(): 남은 것 저장."""
-
-    def __init__(self, db, users):
-        self.db, self.users, self.saved = db, users, {}
-
-    def flush(self):
-        fresh = {h: u for h, u in list(self.users.items()) if self.saved.get(h) != u}
-        if fresh:
-            self.db.upsert_profiles(list(fresh.values()))
-            self.saved.update((h, dict(u)) for h, u in fresh.items())
-
-    def __call__(self, batch):
-        self.db.upsert_tweets(batch)
-        self.flush()
 
 
 class Jobs:
@@ -95,7 +77,8 @@ class Jobs:
 
         def threads_job():
             try:
-                self._with_browser(port, lambda ctx: self._collect_threads(ctx, warnings, progress("threads")))
+                self._with_browser(port, lambda ctx: social.collect_threads(ctx, self.cfg, self.db, self._notes, warnings,
+                                                                            progress("threads"), self._fail))
             except Exception as e:
                 log.exception("Threads 실패")
                 warnings.append(self._fail("Threads", e))
@@ -133,67 +116,9 @@ class Jobs:
             fn(ctx)
 
     def _collect_calendar_x(self, ctx, warnings, progress):
+        """같은 Chrome 연결로 일정(TimeTree) 먼저, 그다음 X."""
         calendars.sync(ctx, self.cfg, self.db, progress, warnings, self._fail)
-        try:
-            since = briefing.window_start(self.db).isoformat()  # 이보다 오래된 글까지 내려오면 스크롤 멈춤
-            # 30개가 넘으면 관심사 계정은 돌아가며 — 그 계정들은 지난번에 본 시각까지 내려 본다 (since_by)
-            handles, since_by = accounts.x_plan(self.cfg, self.db, since, gaps=self._notes)
-            users = {}  # 응답에 실려 오는 계정 규모 (발굴 인기 기준용)
-            visited = []  # 실제로 글을 받아 온 계정 — 로그인이 풀리거나 창이 닫혀 못 본 계정은 「봤다」로 남기지 않는다
-            saver = self._saver(users)
-            meta = {}  # 리스트 이름 (리스트를 보면 채워진다)
-            try:
-                # 페이지 하나 볼 때마다 저장 — 중간에 Chrome이 닫혀도 모은 데까지는 남는다
-                x.collect(ctx, self.cfg, handles, progress, since, users, on_batch=saver,
-                          since_by=since_by, visited=visited, list_since=accounts.list_since(self.cfg, since),
-                          list_meta=meta, gaps=self._notes)
-            finally:
-                accounts.mark_x_visited(visited)
-            saver.flush()  # 새 글 없이 끝난 페이지의 계정 규모도
-            self._sync_x_list(ctx, meta.get("name"), warnings, progress)
-            # 발굴은 이번에 연 계정만이 아니라 보는 계정 전체를 「이미 보는 계정」으로 (돌아가며 안 연 계정이 후보로 오르지 않게)
-            discovery.update(self.db, [a["handle"] for a in accounts.core_accounts(self.cfg, self.db)], self.cfg,
-                             seeds=accounts.seed_handles(self.cfg))
-            self._calibrate()
-            self._check_candidates("x", ctx, warnings, progress)
-        except NeedLogin as e:
-            warnings.append(str(e))
-        except Exception as e:
-            log.exception("X 실패")
-            warnings.append(self._fail("X", e))
-        progress("X 완료")
-
-    def _sync_x_list(self, ctx, name, warnings, progress):
-        """X 리스트를 보는 계정에 맞춘다 (넣기·빼기 합쳐 하루 LIST_ADD_PER_DAY개, accounts.list_todo). 실패해도 수집은 그대로
-        (리스트에 없는 계정은 계정 페이지로 돌아가며 본다)."""
-        adds, removes, name = accounts.list_todo(self.cfg, self.db, name)
-        if not adds and not removes:
-            return
-        try:
-            x.sync_list(ctx, adds, removes, name, lambda h, r: accounts.mark_list(self.cfg, h, r), progress)
-        except NeedLogin as e:
-            warnings.append(str(e))
-        except Exception as e:
-            log.exception("X 리스트 동기화 실패")
-            warnings.append(self._fail("X 리스트에 계정 넣기", e))
-
-    def _collect_threads(self, ctx, warnings, progress):
-        try:
-            th_users = accounts.threads_accounts(self.cfg, self.db)
-            since = briefing.window_start(self.db).isoformat()
-            users = {}  # 계정 페이지에 실려 오는 팔로워 수 (발굴 인기 기준용)
-            saver = self._saver(users)
-            threads.collect(ctx, self.cfg, th_users, progress, since, users, on_batch=saver)
-            saver.flush()  # 새 글 없이 끝난 페이지의 계정 규모도
-            discovery.update_threads(self.db, th_users, self.cfg)
-            self._check_candidates("threads", ctx, warnings, progress)
-        except NeedLogin as e:
-            warnings.append(str(e))
-        except Exception as e:
-            log.exception("Threads 실패")
-            warnings.append(self._fail("Threads", e))
-        progress("Threads 완료")
-
+        social.collect_x(ctx, self.cfg, self.db, self._notes, warnings, progress, self._fail)
     def _collect_youtube(self, port, feeds, warnings, progress):
         """유튜브 채널 새 영상 (popme/collectors/youtube.py) → RSS 글과 같은 표에."""
         try:
@@ -210,42 +135,9 @@ class Jobs:
             log.exception("유튜브 실패")
             warnings.append(self._fail("유튜브", e))
 
-    def _calibrate(self):
-        """분야 발굴 기준 보정 (popme/fieldscale.py): 매주, 또는 기준이 아직 없는 관심사가 있으면 바로 — 방금 모은 계정 팔로워로."""
-        try:
-            if fieldscale.due() or fieldscale.missing(self.cfg):
-                done = fieldscale.calibrate(self.db, self.cfg)
-                if done:
-                    log.info("분야 발굴 기준 보정: %s", ", ".join(done))
-        except Exception:
-            log.exception("분야 발굴 기준 보정 실패")
-
-    def _saver(self, users):
-        return Saver(self.db, users)
-
     def _fail(self, what, e):
         """수집 경고 한 줄 (failures.describe). Chrome이 닫혀 못 모은 것은 self._closed에 남는다 — 끝나고 「다시 모으기」."""
         return failures.describe(what, e, self.cfg, self._closed)
-
-    def _check_candidates(self, platform, ctx, warnings, progress):
-        """발굴 1·2단계: 팔로워 기준 → 필요한 후보만 프로필을 한 번 열어 (팔로워·)꾸준함 확인 → 승인 계정 점검."""
-        try:
-            discovery.evaluate(self.db, self.cfg, platform)
-            todo = discovery.needs_check(self.db, self.cfg, platform)
-            if todo:
-                users = {}
-                collector = x if platform == "x" else threads
-                names = [h.split("/", 1)[-1] for h in todo]
-                self.db.upsert_tweets(collector.check_profiles(ctx, names, progress, users))
-                self.db.upsert_profiles(users.values())
-                self.db.mark_checked(todo)
-                discovery.evaluate(self.db, self.cfg, platform)
-            discovery.review(self.db, self.cfg, platform)
-        except NeedLogin as e:
-            warnings.append(str(e))
-        except Exception as e:
-            log.exception("발굴 후보 확인 실패")
-            self._notes.append(f"발굴 후보 확인 실패 ({platform}): {e}")  # 발굴 탭에만 영향
 
     def _run(self, make_brief, collect=True):
         warnings, self._closed = [], []  # _closed: Chrome이 닫혀 못 모은 것 (X·Threads·일정)
@@ -365,19 +257,13 @@ class Jobs:
             port = int(self.cfg.get("chrome", {}).get("port", 9333))
             chrome.ensure_chrome(port)
             since = briefing.window_start(self.db).isoformat()
-            users, visited, gaps = {}, [], []
-            saver = self._saver(users)
+            gaps = []
 
             def run(ctx):
                 if self._minimizing():
                     chrome.set_minimized(ctx.pages[0] if ctx.pages else ctx.new_page(), True)
-                try:
-                    x.collect_list(ctx, self.cfg, accounts.list_since(self.cfg, since), users, saver, visited, {}, gaps,
-                                   self._progress)
-                finally:
-                    accounts.mark_x_visited(visited)
+                gaps.extend(social.read_x_list(ctx, self.cfg, self.db, since, self._progress))
             self._with_browser(port, run)
-            saver.flush()
             self._pending_notes += gaps
         except NeedLogin as e:
             log.info("낮 리스트 읽기 건너뜀: %s", e)  # 로그인 경고는 아침 수집이 한다

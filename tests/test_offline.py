@@ -5,7 +5,7 @@ from datetime import datetime
 
 import pytest
 
-from popme import failures, jobs
+from popme import failures, jobs, social
 
 
 class FakeDB:
@@ -195,23 +195,22 @@ def test_run_list_keeps_gaps_for_the_next_briefing_and_frees_the_lock(monkeypatc
     j.state["status"] = "완료"
     monkeypatch.setattr(jobs.chrome, "ensure_chrome", lambda port: None)
     monkeypatch.setattr(jobs.briefing, "window_start", lambda db: datetime(2026, 12, 1))
-    monkeypatch.setattr(jobs.accounts, "list_since", lambda cfg, since: since)
+    monkeypatch.setattr(social.accounts, "list_since", lambda cfg, since: since)
     marked = []
-    monkeypatch.setattr(jobs.accounts, "mark_x_visited", lambda v: marked.extend(v))
+    monkeypatch.setattr(social.accounts, "mark_x_visited", lambda v: marked.extend(v))
     monkeypatch.setattr(j, "_with_browser", lambda port, fn: fn(None))
-    monkeypatch.setattr(j, "_saver", lambda users: type("S", (), {"flush": lambda self: None})())
 
     def fake_list(ctx, cfg, since, users, on_batch, visited, meta, gaps, progress):
         visited.append("list:123456789")
         gaps.append("X 리스트를 …까지만")
-    monkeypatch.setattr(jobs.x, "collect_list", fake_list)
+    monkeypatch.setattr(social.x, "collect_list", fake_list)
     j.lock.acquire()
     j.state["running"] = True
     j._run_list()
     assert marked == ["list:123456789"] and j._pending_notes == ["X 리스트를 …까지만"]
     assert not j.lock.locked() and j.state["running"] is False and j.state["status"] == "완료"
 
-    monkeypatch.setattr(jobs.x, "collect_list", lambda *a: (_ for _ in ()).throw(jobs.NeedLogin("X 로그인이 필요해요")))
+    monkeypatch.setattr(social.x, "collect_list", lambda *a: (_ for _ in ()).throw(jobs.NeedLogin("X 로그인이 필요해요")))
     j.lock.acquire()
     j._run_list()  # 로그인 경고는 아침 수집 몫 — 조용히 넘어가고 자물쇠는 푼다
     assert not j.lock.locked() and j.state["warnings"] == []
