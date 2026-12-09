@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from popme.fileio import atomic_write_text
-from popme import accounts, briefing, calendars, catalog, chrome, config, discovery, failures, funnel, llm, social, sources
+from popme import accounts, briefing, calendars, catalog, chrome, config, discovery, failures, funnel, llm, material, social, sources
 from popme.collectors import NeedLogin, x, youtube
 from popme.db import DB
 
@@ -122,7 +122,7 @@ class Jobs:
     def _collect_youtube(self, port, feeds, warnings, progress):
         """유튜브 채널 새 영상 (popme/collectors/youtube.py) → RSS 글과 같은 표에."""
         try:
-            since = briefing.window_start(self.db)
+            since = material.window_start(self.db)
             items = []
 
             def run(ctx):
@@ -256,7 +256,7 @@ class Jobs:
         try:
             port = int(self.cfg.get("chrome", {}).get("port", 9333))
             chrome.ensure_chrome(port)
-            since = briefing.window_start(self.db).isoformat()
+            since = material.window_start(self.db).isoformat()
             gaps = []
 
             def run(ctx):

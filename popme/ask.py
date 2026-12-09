@@ -1,10 +1,10 @@
 """질문 답변: 질문 → 검색어·기간 → 전체 기록에서 찾기 → 그 자료로 답 (예전 briefing.py에서 옮김).
-재료(build_data)·일정(events_block)은 briefing 모듈 이름으로 부른다 — 테스트가 briefing.build_data를 바꿔 끼운다."""
+재료(build_data)·일정(events_block)은 material 모듈 이름으로 부른다 — 테스트가 material.build_data를 바꿔 끼운다."""
 import logging
 import re
 from datetime import datetime, timedelta, timezone
 
-from popme import briefing, cards, clock, llm, search
+from popme import briefing, cards, clock, llm, material, search
 
 log = logging.getLogger(__name__)
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -76,9 +76,9 @@ def ask_data(cfg, db, kw, since=None, until=None):
     예전엔 둘 다 통째로 넣어 질문마다 26만 자였다 (2026-11). 시험 세트(tools/ask_eval.py) 18문항에서
     자료는 76% 줄고 근거로 실린 정답 글은 903 → 918개. 72시간 자료를 아예 빼면 846개로 줄었다."""
     found, counts = search.find(db, kw, since, until)
-    recent = briefing.build_data(cfg, db, (datetime.now(timezone.utc) - timedelta(hours=72)).isoformat(), with_events=not found)
+    recent = material.build_data(cfg, db, (datetime.now(timezone.utc) - timedelta(hours=72)).isoformat(), with_events=not found)
     if found:
-        _, ev = briefing.events_block(db, cfg)  # 일정은 검색어와 상관없이 통째로 (짧다)
+        _, ev = material.events_block(db, cfg)  # 일정은 검색어와 상관없이 통째로 (짧다)
         hits = search.lines_with(recent, kw)
         data = f"{found}\n\n# 일정 (TimeTree)\n{ev}" + (f"\n\n# 최근 72시간 자료 중 검색어가 든 것\n{hits}" if hits else "")
     else:

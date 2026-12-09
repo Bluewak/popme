@@ -3,7 +3,7 @@ import re
 import tomllib
 from datetime import datetime, timedelta, timezone
 
-from popme import briefing, catalog, config, topics
+from popme import catalog, config, material, topics
 from popme.db import DB
 
 
@@ -203,10 +203,10 @@ def test_rss_items_only_from_active_feeds(tmp_path):
     ]
     db.upsert_items([{**r, "published": (now - timedelta(hours=1)).isoformat()} for r in rows])
     since = (now - timedelta(days=1)).isoformat()
-    got = briefing.rss_items(news(interests=["ai-coding"]), db, since)
+    got = material.rss_items(news(interests=["ai-coding"]), db, since)
     assert {r["title"] for r in got} == {"Claude Code 팁", "v2.0"}  # 커뮤니티는 AI 글만, 안 받는 출처는 빼기
     assert next(r for r in got if r["title"] == "v2.0")["grp"] == "옛 묶음"
-    assert briefing.rss_items(news(), db, since) == []
+    assert material.rss_items(news(), db, since) == []
 
 
 def test_taxonomy_points_to_profiles_or_ai():

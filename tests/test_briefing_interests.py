@@ -3,7 +3,7 @@ import json
 import re
 import tomllib
 
-from popme import briefing, cards, catalog, config
+from popme import briefing, cards, catalog, config, material
 from popme.db import DB
 
 
@@ -68,8 +68,8 @@ def test_old_briefings_shown_in_new_cats():
 
 
 def test_feed_tags_hint_only_for_partly_shared_feeds():
-    assert briefing.feed_tags(news("ai-coding")) == {}
-    hint = briefing.feed_tags(news("ai-coding", "data-science"))
+    assert material.feed_tags(news("ai-coding")) == {}
+    hint = material.feed_tags(news("ai-coding", "data-science"))
     assert hint["Claude Code 릴리스"] == " · AI 코딩"
     assert "GeekNews" not in hint  # 둘 다 쓰는 출처는 단서가 안 된다
     ds_only = [f["name"] for f in catalog.active(news("data-science")) if "ai-coding" not in f["interests"]]

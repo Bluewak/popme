@@ -1,5 +1,5 @@
 """볼 계정 정하기: X 핵심 계정·관심사 계정·발굴로 추가한 계정, 30개가 넘으면 돌아가며 보기 (예전 briefing.py에서 옮김).
-수집(jobs)과 브리핑 재료(briefing.build_data)가 함께 쓴다."""
+수집(jobs)과 브리핑 재료(material.build_data)가 함께 쓴다."""
 import json
 import logging
 from datetime import datetime, timedelta, timezone

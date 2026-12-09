@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from popme import briefing, catalog
+from popme import catalog, material
 from popme import topics
 from popme.sources import rss
 from popme.db import DB
@@ -64,7 +64,7 @@ def test_rss_items_filters_community_and_caps_groups(tmp_path, monkeypatch):
                  "summary": "", "published": (now - timedelta(days=10)).isoformat()})
     db.upsert_items(rows)
     cfg = {"rss": [{"name": "GeekNews", "topic": "ai"}, {"name": "Claude Code 릴리스"}]}
-    got = briefing.rss_items(cfg, db, (now - timedelta(days=2)).isoformat())
+    got = material.rss_items(cfg, db, (now - timedelta(days=2)).isoformat())
     official = [r for r in got if r["grp"] == "공식 변경내역"]
     community = [r for r in got if r["grp"] == "한국 커뮤니티"]
     assert len(official) == catalog.LEGACY_CAPS["공식 변경내역"] and official[0]["title"] == "v0"  # 최신부터
@@ -88,7 +88,7 @@ def test_rss_items_takes_new_date_only_posts(tmp_path):
     with db.conn() as c:  # 예전에 본 글: 처음 본 시각이 구간 전
         c.execute("INSERT INTO items VALUES (?,?,?,?,?,?,?)", ("https://c/seen", "Claude 블로그", "공식 발표",
                   "지난번에 본 글", "", day0.isoformat(), (since - timedelta(hours=1)).isoformat()))
-    titles = [r["title"] for r in briefing.rss_items({"rss": []}, db, since.isoformat())]
+    titles = [r["title"] for r in material.rss_items({"rss": []}, db, since.isoformat())]
     assert titles == ["어제 0시로 찍힌 새 글"]
 
 
@@ -99,7 +99,7 @@ def test_rss_items_skips_saved_prereleases(tmp_path):
                       "summary": "", "published": now} for t in ("0.163.0-alpha.10.2", "0.163.0")])
     cfg = {"rss": [{"name": "Codex 릴리스", "skip": "alpha|beta|-rc"}]}
     since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-    assert [r["title"] for r in briefing.rss_items(cfg, db, since)] == ["0.163.0"]
+    assert [r["title"] for r in material.rss_items(cfg, db, since)] == ["0.163.0"]
 
 
 def test_rss_items_future_dated_post_only_once(tmp_path):
@@ -109,7 +109,7 @@ def test_rss_items_future_dated_post_only_once(tmp_path):
     db.upsert_items([{"url": "https://dbx/1", "source": "Databricks", "grp": "공식 발표", "title": "앞날짜 글",
                       "summary": "", "published": (now + timedelta(days=4)).isoformat()}])
     seen_in = [d for d in range(4)
-               if briefing.rss_items({"rss": []}, db, (now + timedelta(days=d) - timedelta(hours=18)).isoformat())]
+               if material.rss_items({"rss": []}, db, (now + timedelta(days=d) - timedelta(hours=18)).isoformat())]
     assert seen_in == [0]
 
 

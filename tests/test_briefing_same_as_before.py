@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from popme import accounts, briefing, discovery
+from popme import accounts, briefing, discovery, material
 from tests import legacy_briefing
 from tests.test_window_and_funnel import _brief, _db, _item, _post
 
@@ -14,7 +14,7 @@ SECTIONS = ("# 여러 사람이 반응한 글", "# X 핵심 계정", "## @me (me
 
 
 def material_build_data(*a, **k):
-    return briefing.build_data(*a, **k)
+    return material.build_data(*a, **k)
 
 
 def _th(db, i, author, via, created, collected, likes=10):

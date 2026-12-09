@@ -25,7 +25,7 @@ import pystray
 import webview
 
 from popme.fileio import atomic_write_text
-from popme import __version__, agenda, ask, briefing, calendars, cards, catalog, chrome, config, discovery, event_weather, mail, planner, character, update, weather
+from popme import __version__, agenda, ask, briefing, calendars, cards, catalog, chrome, config, discovery, event_weather, mail, material, planner, character, update, weather
 from popme.collectors import timetree
 from popme.failures import CHROME_CLOSED
 from popme.jobs import Jobs
@@ -272,7 +272,7 @@ class Api:
         """상황에 맞는 멘트 종류를 가중치로 골라 한 줄 말한다."""
         db = self._jobs.db
         today_lines = briefing.today_character_lines(db)
-        items, _ = briefing.events_block(db, self._jobs.cfg)
+        items, _ = material.events_block(db, self._jobs.cfg)
         today = [e for e in items if e["day"].startswith("오늘") and not e["holiday"]]
         tomorrow = [e for e in items if e["day"].startswith("내일") and not e["holiday"]]
         heads = self._headlines()  # get_briefing()을 부르면 일정·메일·카드 전부를 다시 만들었다 (제목만 필요)
@@ -394,7 +394,7 @@ class Api:
         return [{**h, "html": _inline_md(h["md"])} for h in heads]
 
     def get_briefing(self):
-        items, _ = briefing.events_block(self._jobs.db, self._jobs.cfg)
+        items, _ = material.events_block(self._jobs.db, self._jobs.cfg)
         agenda_items = [e for e in items if not e["day"].startswith("모레")]
         # 밤사이(어제 18시부터) 중요 메일 — AI 요약을 거치지 않고 메일 DB에서 바로 보여준다
         mails = mail.for_ui(self._jobs.db.mails(mail.overnight_since(), important_only=True)) if self._mail else None
@@ -489,7 +489,7 @@ class Api:
         return True
 
     def get_events(self):
-        items, _ = briefing.events_block(self._jobs.db, self._jobs.cfg)
+        items, _ = material.events_block(self._jobs.db, self._jobs.cfg)
         return items
 
     def get_persona(self):
