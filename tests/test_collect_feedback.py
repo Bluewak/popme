@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from popme import jobs
+from popme import failures, jobs, social
 from popme.collectors import NeedLogin, x
 
 
@@ -18,36 +18,36 @@ from popme.collectors import NeedLogin, x
     ("KeyError: 'legacy'", "알 수 없는 문제"),
 ])
 def test_why_is_plain(monkeypatch, err, want):
-    monkeypatch.setattr(jobs.config, "load", lambda: {})
-    text = jobs.why(RuntimeError(err))
+    monkeypatch.setattr(failures.llm.config, "load", lambda: {})
+    text = failures.why(RuntimeError(err))
     assert want in text and "Target page" not in text and "로그에 받은 API" not in text
 
 
 @pytest.mark.parametrize("err", ["Failed to generate response", "moderate traffic", "accurate parse failed",
                                  "file size limit exceeded"])
 def test_why_does_not_call_other_errors_a_limit(err):
-    assert "사용 한도" not in jobs.why(RuntimeError(err))
+    assert "사용 한도" not in failures.why(RuntimeError(err))
 
 
 @pytest.mark.parametrize("err", ["Rate limit exceeded", "You've hit your usage limit", "HTTP 429", "RESOURCE_EXHAUSTED: Quota exceeded"])
 def test_why_names_the_chosen_ai_for_limits(err):
-    assert jobs.why(RuntimeError(err), {"llm": {"provider": "gemini"}}).startswith("Gemini 사용 한도")
+    assert failures.why(RuntimeError(err), {"llm": {"provider": "gemini"}}).startswith("Gemini 사용 한도")
 
 
 def test_need_login_message_kept():
-    assert jobs.why(NeedLogin("X 로그인이 필요해요.")) == "X 로그인이 필요해요."
+    assert failures.why(NeedLogin("X 로그인이 필요해요.")) == "X 로그인이 필요해요."
 
 
 def test_fail_marks_chrome_closed():
-    fail = jobs.Jobs._fail
-    assert fail(None, "X", RuntimeError("Browser has been closed")) == "Chrome 창이 닫혀서 X는 이번에 못 모았어요"
+    fail = failures.describe
+    assert fail("X", RuntimeError("Browser has been closed")) == "Chrome 창이 닫혀서 X는 이번에 못 모았어요"
     me = jobs.Jobs.__new__(jobs.Jobs)
-    me._closed = []
-    fail(me, "일정", RuntimeError("Target closed"))
-    fail(me, "Threads", RuntimeError("Target closed"))
+    me.cfg, me._closed = {}, []
+    me._fail("일정", RuntimeError("Target closed"))
+    me._fail("Threads", RuntimeError("Target closed"))
     assert me._closed == ["일정", "Threads"]
-    assert jobs.missed(["X", "Threads"]) == "X·Threads는" and jobs.missed(["X", "일정"]) == "X·일정은"
-    assert fail(None, "Threads", RuntimeError("Timeout 30000ms exceeded")) == "Threads 수집 실패: 페이지가 너무 오래 걸렸어요"
+    assert failures.missed(["X", "Threads"]) == "X·Threads는" and failures.missed(["X", "일정"]) == "X·일정은"
+    assert fail("Threads", RuntimeError("Timeout 30000ms exceeded")) == "Threads 수집 실패: 페이지가 너무 오래 걸렸어요"
 
 
 class FakePage:
@@ -143,7 +143,7 @@ def test_timeline_ok_only_for_real_timeline():
 
 @pytest.mark.parametrize("err", ["KeyError: 'author'", "authority check", "char 4290"])
 def test_why_does_not_call_parts_of_words_a_login_or_limit(err):
-    text = jobs.why(RuntimeError(err))
+    text = failures.why(RuntimeError(err))
     assert "로그인" not in text and "사용 한도" not in text
 
 
@@ -152,14 +152,14 @@ def test_why_names_broken_ai_json():
     try:
         json.loads('{"a" 1}')
     except json.JSONDecodeError as e:  # "Expecting ':' delimiter" — 예전엔 deLIMITer가 「사용 한도」로 보였다
-        assert "형식이 깨졌어요" in jobs.why(e)
+        assert "형식이 깨졌어요" in failures.why(e)
 
 
 def test_saver_writes_each_profile_once_unless_changed():
     calls = []
     db = SimpleNamespace(upsert_tweets=lambda b: None, upsert_profiles=lambda ps: calls.append([p["handle"] for p in ps]))
     users = {"a": {"handle": "a", "followers": 1}, "b": {"handle": "b", "followers": 2}}
-    save = jobs.Saver(db, users)
+    save = social.Saver(db, users)
     save([])
     save([])  # 그대로면 다시 안 쓴다
     users["c"] = {"handle": "c", "followers": 3}
@@ -188,5 +188,15 @@ def test_why_names_briefing_ai_failures():
     """2026-12-03~06: 자료가 너무 커서 실패했는데 「알 수 없는 문제」·「페이지가 너무 오래」로 보였다."""
     import subprocess
     err = "claude 호출 실패: Prompt is too long · the request is ~1208548 tokens (limit 1000000)"
-    assert jobs.why(RuntimeError(err)) == "브리핑 자료가 너무 많아 AI가 받지 못했어요"
-    assert jobs.why(subprocess.TimeoutExpired(["claude", "-p"], 600)) == "AI가 브리핑을 너무 오래 써서 멈췄어요"
+    assert failures.why(RuntimeError(err)) == "브리핑 자료가 너무 많아 AI가 받지 못했어요"
+    assert failures.why(subprocess.TimeoutExpired(["claude", "-p"], 600)) == "AI가 브리핑을 너무 오래 써서 멈췄어요"
+
+
+def test_describe_records_chrome_closed():
+    closed = []
+    msg = failures.describe("Threads", RuntimeError("Target closed"), closed=closed)
+    assert msg.startswith(failures.CHROME_CLOSED) and closed == ["Threads"]
+
+
+def test_describe_without_closed_list():
+    assert failures.describe("X", RuntimeError("Target closed")).startswith(failures.CHROME_CLOSED)

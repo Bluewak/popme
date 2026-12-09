@@ -64,8 +64,8 @@ def no_x_visits(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def assume_online(monkeypatch):
     """테스트는 인터넷 확인을 하지 않는다 (있다고 놓음). 끊긴 경우는 test_offline.py에서 바꿔 끼운다."""
-    from popme import jobs
-    monkeypatch.setattr(jobs, "online", lambda timeout=4: True)
+    from popme import failures
+    monkeypatch.setattr(failures, "online", lambda timeout=4: True)
 
 
 @pytest.fixture(autouse=True)
