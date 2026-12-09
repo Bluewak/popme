@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from popme import accounts, ask, briefing, clock, discovery, funnel
+from popme import accounts, ask, briefing, clock, discovery, funnel, stories
 from popme.db import DB
 
 
@@ -126,7 +126,7 @@ def test_stories_group_same_event_titles():
         "카카오,대국민 AI 경진대회 'AI TOP 100' 3기 성료 - 뉴스드림",
         "카카오, AI 에이전트 실전 경진대회 개최…5,000명 지원해 100명 본선 진출 - 인공지능신문",
         "카카오, AI 에이전트 활용 인재 발굴…경진대회에 5000명 몰렸다 - 파이낸셜뉴스"]]
-    got = briefing.stories(rows, "AI 경진대회 개최")
+    got = stories.stories(rows, "AI 경진대회 개최")
     # 「경진대회에」·「5,000명」도 같은 낱말로 센다. 카카오 기사 5건 중 4건이 묶이고 1건은 겹침이 모자라 따로 (나뉘는 쪽으로 틀린다)
     assert [len(s) for s in got] == [4, 1, 1, 1] and all("카카오" in r["title"] for r in got[0])
     assert all("카카오" not in r["title"] for s in got[1:] for r in s if "고교생" in r["title"])  # 다른 사건은 안 섞인다
@@ -140,7 +140,7 @@ def test_stories_group_same_event_titles():
 ])
 def test_stories_do_not_merge_on_dates_query_compounds_or_english_function_words(query, titles):
     """검토 #69에서 재현된 잘못 묶임: 날짜(26일·2026년), 검색어로 시작하는 낱말(카카오톡·삼성전자), 영어 기능어(is·in·the)."""
-    got = briefing.stories([{"title": t} for t in titles], query)
+    got = stories.stories([{"title": t} for t in titles], query)
     assert [len(s) for s in got] == [1] * len(titles)
 
 
@@ -150,11 +150,11 @@ def test_searched_person_is_not_merged_into_other_events_and_same_event_groups()
                                    "Why Son Heung-min is the best in the MLS",
                                    "What is next for Inter Miami in the playoffs",
                                    "LAFC to host Inter Miami in the West final"]]
-    got = briefing.stories(rows, "Son Heung-min")
+    got = stories.stories(rows, "Son Heung-min")
     assert any(len(s) == 1 and "Son Heung-min" in s[0]["title"] for s in got)
     same = [{"title": "Anthropic raises $30 billion at $380 billion valuation"},
             {"title": "Anthropic closes $30 billion round, valuation hits $380 billion"}]
-    assert [len(s) for s in briefing.stories(same, "OpenAI")] == [2]
+    assert [len(s) for s in stories.stories(same, "OpenAI")] == [2]
 
 
 @pytest.mark.parametrize("title, period", [("삼성전자, 3분기 영업이익 10조 돌파 - 매체", "3분기"),
@@ -163,7 +163,7 @@ def test_searched_person_is_not_merged_into_other_events_and_same_event_groups()
                                            ("카카오, 26일 카카오톡 업데이트 - 매체", "26일")])
 def test_period_words_do_not_count(title, period):
     """날짜·기간 낱말은 세지 않는다 — 같은 날 다른 회사 실적이 이것만으로 묶이지 않게 (2차 검토 #69)."""
-    words = briefing._title_words(title)
+    words = stories._title_words(title)
     assert period not in words
     assert len(words) >= 2  # 기간 낱말만 빠지고 나머지는 남는다
 
