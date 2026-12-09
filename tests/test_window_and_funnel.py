@@ -408,3 +408,53 @@ def test_added_accounts_used_in_cards_get_room_first(tmp_path, monkeypatch):
     kept = briefing.fit_added(db, {h: [(t, [briefing._tweet_line(t)]) for t in db.q(
         "SELECT * FROM tweets WHERE author=? AND id!='200'", h)] for h in ("aaa", "zzz")}, budget=one)
     assert kept == {"zzz": {"202"}, "aaa": set()}
+
+
+def test_total_budget_shrinks_added_share(tmp_path, monkeypatch):
+    """자료 전체가 TOTAL_BUDGET을 넘으면 발굴 계정 몫을 줄인다 — 직접 고른 계정 글은 그대로."""
+    db = _db(tmp_path)
+    _x_setup(monkeypatch, ["loud"])
+    for i in range(10):
+        _xpost(db, f"me{i}", "me", 1, text="내" * 300)
+        _xpost(db, f"loud{i}", "loud", 100 + i, text="소" * 300)
+    since = (datetime.now(timezone.utc) - timedelta(hours=20)).isoformat()
+    full = briefing.build_data({}, db, since)
+    assert all(f" loud{i} |" in full for i in range(10))
+    mine = sum(len(l) + 1 for l in full.split("\n") if " me" in l and "♥" in l)
+    monkeypatch.setattr(briefing, "TOTAL_BUDGET", mine + 1200)  # 발굴 몫은 글 서너 개
+    data = briefing.build_data({}, db, since)
+    assert all(f" me{i} |" in data for i in range(10))
+    assert " loud9 |" in data and " loud0 |" not in data
+    assert data.index("## @me") < data.index("## @loud") < len(data)  # X 구획 자리는 그대로
+    monkeypatch.setattr(briefing, "TOTAL_BUDGET", 10)  # 직접 고른 계정만으로 넘쳐도 그 글은 자르지 않는다
+    data = briefing.build_data({}, db, since)
+    assert all(f" me{i} |" in data for i in range(10)) and "@loud" not in data
+
+
+def test_briefing_retries_once_with_low_effort_on_timeout(tmp_path, monkeypatch):
+    """Claude가 10분을 넘기면 추론 강도를 낮춰 한 번만 다시. Codex·Gemini는 그대로 실패."""
+    import subprocess
+    db = _db(tmp_path)
+    monkeypatch.setattr(briefing, "build_data", lambda *a, **k: "")
+    monkeypatch.setattr(briefing, "_fill", lambda *a, **k: "규칙")
+    monkeypatch.setattr(briefing, "rules_for", lambda cfg: {})
+    monkeypatch.setattr(briefing.catalog, "user_tools", lambda cfg: "")
+    monkeypatch.setattr(briefing.catalog, "chosen", lambda cfg: [])
+    monkeypatch.setattr(briefing, "fix_titles", lambda cfg, p: p)
+    monkeypatch.setattr(briefing, "clean_items", lambda raw, data, tags: {"items": [{"title": "t"}]})
+    monkeypatch.setattr(briefing, "to_markdown", lambda h, p: h)
+    monkeypatch.setattr(briefing.funnel, "measure", lambda *a: {})
+    calls = []
+
+    def ask(cfg, system, prompt, timeout=600, effort=None):
+        calls.append(effort)
+        if effort is None:
+            raise subprocess.TimeoutExpired(["claude"], 600)
+        return '{"items": []}'
+    monkeypatch.setattr(briefing.llm, "ask", ask)
+    briefing.make_briefing({}, db)
+    assert calls == [None, "low"]
+    calls.clear()
+    with pytest.raises(subprocess.TimeoutExpired):
+        briefing.make_briefing({"llm": {"provider": "codex"}}, db)
+    assert calls == [None]

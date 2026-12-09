@@ -208,7 +208,20 @@ def _gemini_call(cfg, prompt, timeout, work, sys_md):
     return answer
 
 
-def ask(cfg, system: str, prompt: str, timeout: int = 600) -> str:
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+EFFORT = "medium"  # Claude 추론 강도 기본값. [llm] effort로 바꾼다
+
+
+def effort_of(cfg) -> str:
+    """POPME가 Claude를 부를 때의 추론 강도. 넘기지 않으면 Claude Code 설정(settings.json)을 따라가서,
+    대화용으로 xhigh를 고르면 브리핑도 xhigh로 돌았다 — 2026-12-07~08 Opus 5.5 xhigh로 세 번 연속 10분 초과
+    (같은 크기 자료가 12/06엔 3분 반)."""
+    e = str(cfg.get("llm", {}).get("effort") or "").strip().lower()
+    return e if e in EFFORTS else EFFORT
+
+
+def ask(cfg, system: str, prompt: str, timeout: int = 600, effort: str | None = None) -> str:
+    """effort: Claude 추론 강도를 이 호출만 바꾼다 (브리핑 시간 초과 뒤 low로 다시 할 때). Codex·Gemini는 무시."""
     if provider(cfg) == "codex":
         return _ask_codex(cfg, system, prompt, timeout)
     if provider(cfg) == "gemini":
@@ -217,7 +230,9 @@ def ask(cfg, system: str, prompt: str, timeout: int = 600) -> str:
            "--strict-mcp-config", "--no-session-persistence", "--output-format", "text"]
     if cfg.get("llm", {}).get("model"):
         cmd += ["--model", cfg["llm"]["model"]]
-    r = _run(cmd, prompt, timeout, config.DATA_DIR)
+    r = _run(cmd + ["--effort", effort or effort_of(cfg)], prompt, timeout, config.DATA_DIR)
+    if r.returncode != 0 and "--effort" in (r.stderr or r.stdout) and "unknown option" in (r.stderr or r.stdout):
+        r = _run(cmd, prompt, timeout, config.DATA_DIR)  # --effort가 없는 옛 Claude Code
     if r.returncode != 0:
         raise RuntimeError(f"claude 호출 실패: {(r.stderr or r.stdout).strip()[:500]}")
     return r.stdout.strip()

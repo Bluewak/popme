@@ -2,6 +2,7 @@
 import json
 import logging
 import re
+import subprocess
 from datetime import datetime, timedelta, timezone
 
 from popme import agenda, clock, discovery, event_weather, funnel, llm
@@ -290,6 +291,10 @@ def talked_about(db, handles, fresh_after):
 
 
 ADDED_BUDGET = 250_000  # 발굴로 추가한 계정 글을 브리핑 자료에 넣는 글자 한도 (합)
+# 자료 전체 글자 한도: 넘치면 발굴 계정 몫을 그만큼 줄인다. 직접 고른 계정·RSS는 자르지 않는다.
+# 실패가 이어져 기간이 72시간까지 늘면 직접 고른 계정·RSS도 커진다 (2026-12-06 사흘치 53만 자는 3분 반에 성공)
+TOTAL_BUDGET = 600_000
+RETRY_EFFORT = "low"  # Claude가 시간 초과면 이 추론 강도로 한 번만 다시
 
 
 def _post_lines(db, t):
@@ -350,25 +355,7 @@ def build_data(cfg, db, since_iso, with_events=False, late_since=None):
         late = late_posts(db, a["handle"], since_iso, late_since) if late_since else []
         if rows or late:
             posts[a["handle"]] = [(t, _post_lines(db, t)) for t in late + rows]
-    # 직접 고른 계정은 전부, 발굴로 추가한 계정은 합쳐 ADDED_BUDGET 자까지 (2026-12-03~06 브리핑 네 번 실패 —
-    # 발굴 계정 445개 글이 자료의 97%, 실패 뒤엔 사흘치가 쌓여 240만 자)
-    kept = fit_added(db, {a["handle"]: posts[a["handle"]] for a in accts
-                          if a["group"] == accounts.ADDED_GROUP and a["handle"] in posts})
-    for a in accts:
-        got = posts.get(a["handle"])
-        if not got:
-            continue
-        if a["handle"] in kept:
-            ids = kept[a["handle"]]
-            if not ids:
-                continue
-            note = f" (글 {len(got)}개 중 반응 큰 {len(ids)}개)" if len(ids) < len(got) else ""
-            got = [p for p in got if p[0]["id"] in ids]
-        else:
-            note = ""
-        parts.append(f"## @{a['handle']} ({a['name']}) — {a['group']} / {a['focus']}{note}")
-        for _, lines in got:
-            parts += lines
+    x_at = len(parts)  # X 계정 줄은 나머지 자료를 다 모은 뒤 여기에 넣는다 (발굴 계정 몫 = 전체 한도 − 나머지)
 
     late_note = " (늦게 받은 며칠 전 글도 있다 — 앞의 날짜를 보고 쓴다)"
     ko_where = f"via LIKE '{VIA_X_SEARCH}%' AND lang='ko'"
@@ -409,6 +396,33 @@ def build_data(cfg, db, since_iso, with_events=False, late_since=None):
         parts.append("# 발굴 후보")
         parts += [f"- [{c.get('platform') or 'x'}] @{c['handle'].split('/')[-1]} ({c['name'] or ''}): {c['reason']}"
                   f" / {c['check_note'] or ''}" for c in cands]
+
+    # 직접 고른 계정은 전부, 발굴로 추가한 계정은 합쳐 ADDED_BUDGET 자까지 (2026-12-03~06 브리핑 네 번 실패 —
+    # 발굴 계정 445개 글이 자료의 97%, 실패 뒤엔 사흘치가 쌓여 240만 자). 자료 전체가 TOTAL_BUDGET을 넘으면 그 몫을 더 줄인다
+    added = {a["handle"]: posts[a["handle"]] for a in accts if a["group"] == accounts.ADDED_GROUP and a["handle"] in posts}
+    rest = sum(len(p) + 1 for p in parts) + sum(len(l) + 1 for h, ps in posts.items() if h not in added
+                                                 for _, ls in ps for l in ls)
+    budget = max(0, min(ADDED_BUDGET, TOTAL_BUDGET - rest))
+    if budget < ADDED_BUDGET:
+        log.warning("브리핑 자료: 발굴 계정 말고도 %d자 — 발굴 계정 몫을 %d자로 줄임", rest, budget)
+    kept = fit_added(db, added, budget)
+    x_lines = []
+    for a in accts:
+        got = posts.get(a["handle"])
+        if not got:
+            continue
+        if a["handle"] in kept:
+            ids = kept[a["handle"]]
+            if not ids:
+                continue
+            note = f" (글 {len(got)}개 중 반응 큰 {len(ids)}개)" if len(ids) < len(got) else ""
+            got = [p for p in got if p[0]["id"] in ids]
+        else:
+            note = ""
+        x_lines.append(f"## @{a['handle']} ({a['name']}) — {a['group']} / {a['focus']}{note}")
+        for _, lines in got:
+            x_lines += lines
+    parts[x_at:x_at] = x_lines
     return "\n".join(parts)
 
 
@@ -701,7 +715,13 @@ def make_briefing(cfg, db):
     prompt = _fill(BRIEFING_RULES, **rules_for(cfg), title_rules=TITLE_RULES, plan=user.get("plan", ""),
                    tools=catalog.user_tools(cfg), persona=ch.cfg["persona"]["prompt"],
                    name=ch.name, n_lines=ch.beh["daily_generated_lines"]) + f"\n<data>\n{data}\n</data>"
-    text = llm.ask(cfg, SYSTEM, prompt)
+    try:
+        text = llm.ask(cfg, SYSTEM, prompt)
+    except subprocess.TimeoutExpired:
+        if llm.provider(cfg) != "claude":
+            raise
+        log.warning("브리핑 시간 초과 — 추론 강도 %s로 한 번 더", RETRY_EFFORT)
+        text = llm.ask(cfg, SYSTEM, prompt, effort=RETRY_EFFORT)
     try:
         raw = parse_json(text)
     except ValueError:  # 형식이 깨졌으면 한 번만 다시
@@ -717,7 +737,8 @@ def make_briefing(cfg, db):
     except Exception:
         log.exception("브리핑 수 재기 실패")
     today = clock.now().strftime("%Y-%m-%d")
-    header = f"# {clock.now().strftime('%m월 %d일')} 아침 브리핑\n"
+    now = clock.now()  # strftime에 한글을 넣으면 한국어가 아닌 Windows의 Python 3.11에서 UnicodeEncodeError
+    header = f"# {now.month:02d}월 {now.day:02d}일 아침 브리핑\n"
     return today, to_markdown(header, payload), payload
 
 
