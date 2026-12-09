@@ -25,10 +25,10 @@ import pystray
 import webview
 
 from popme.fileio import atomic_write_text
-from popme import __version__, agenda, ask, briefing, catalog, chrome, config, discovery, event_weather, mail, planner, character, update, weather
+from popme import __version__, agenda, ask, briefing, calendars, catalog, chrome, config, discovery, event_weather, mail, planner, character, update, weather
 from popme.collectors import timetree
 from popme.failures import CHROME_CLOSED
-from popme.jobs import Jobs, calendar_source
+from popme.jobs import Jobs
 from popme.pet import PetWindow, icon_image, load_images, set_app_id, set_window_icon, write_icon
 
 INTERESTS_OPEN = threading.Lock()  # 관심사 설정 창은 한 번에 하나
@@ -496,7 +496,7 @@ class Api:
         """화면 문구용: 캐릭터 이름·호칭·문구 (캐릭터 파일 [ui])."""
         # can_add_event: TimeTree일 때만 일정 부탁(쓰기) 가능 — ICS는 읽기 전용
         return {"name": self._char.name, "user": self._char.user, "ui": self._char.ui,
-                "can_add_event": calendar_source(self._jobs.cfg) == "timetree", "mail": bool(self._mail)}
+                "can_add_event": calendars.source(self._jobs.cfg) == "timetree", "mail": bool(self._mail)}
 
     def plan_event(self, text):
         """부탁 문장 → 승인 카드용 일정 초안 (아직 TimeTree에 안 씀)."""
@@ -592,7 +592,7 @@ class Api:
     def open_chrome_login(self):
         threading.Thread(target=chrome.open_for_login,
                          args=(int(self._jobs.cfg.get("chrome", {}).get("port", 9333)),
-                               calendar_source(self._jobs.cfg) == "timetree"), daemon=True).start()
+                               calendars.source(self._jobs.cfg) == "timetree"), daemon=True).start()
 
     def open_folder(self):
         os.startfile(config.BRIEFING_DIR)

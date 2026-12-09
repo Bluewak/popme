@@ -6,8 +6,8 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from popme.fileio import atomic_write_text
-from popme import accounts, briefing, catalog, chrome, config, discovery, event_weather, failures, fieldscale, funnel, llm, sources
-from popme.collectors import NeedLogin, caldav, ics, threads, timetree, x, youtube
+from popme import accounts, briefing, calendars, catalog, chrome, config, discovery, failures, fieldscale, funnel, llm, sources
+from popme.collectors import NeedLogin, threads, x, youtube
 from popme.db import DB
 
 log = logging.getLogger(__name__)
@@ -31,11 +31,6 @@ BANNER_JS = """(() => {
 
 RETRY_OFFLINE = 3  # 하루에 「연결되면 다시 모으기」를 몇 번까지
 LIST_EVERY_HOURS = 4  # 낮에 X 리스트만 읽는 간격 (스크롤 40번 ≈ 멤버 250명의 14시간치라 넉넉히)
-
-
-def calendar_source(cfg):
-    """일정을 어디서 읽나: "timetree"(기본) | "ics"(구글 등 ICS 주소) | "caldav"(iCloud 계정 + 앱 암호) | "none"."""
-    return cfg.get("calendar", {}).get("source", "timetree")
 
 
 class Saver:
@@ -138,38 +133,7 @@ class Jobs:
             fn(ctx)
 
     def _collect_calendar_x(self, ctx, warnings, progress):
-        source = calendar_source(self.cfg)
-        try:
-            cal = self.cfg.get("calendar", {})
-            holidays = cal.get("holidays", True)
-            if source == "ics":
-                events, synced = ics.collect(self.cfg, progress, warnings)
-                self.db.upsert_events(events, synced)
-                keep = {ics.calendar_id(c).split(":", 1)[0] for c in cal.get("ics", []) if (c.get("url") or "").strip()}
-                # 예전 순서 id(ics0…) 일정은 설정된 캘린더가 모두 새 id로 받아졌을 때만 지운다
-                # (하나라도 받기에 실패하면 그 캘린더의 예전 일정이 남아 있어야 위젯이 비지 않는다)
-                done = {s.split(":", 1)[0] for s in synced}
-                self.db.retire_calendars("ics", keep, holidays, keep_legacy=not keep <= done)
-            elif source == "caldav":
-                self.db.upsert_events(*caldav.collect(self.cfg, progress, warnings))
-                keep = {caldav.calendar_id(c).split(":", 1)[0]
-                        for c in self.cfg.get("caldav", {}).get("calendars", []) if (c.get("url") or "").strip()}
-                self.db.retire_calendars("caldav", keep, holidays)
-            elif source == "timetree":
-                self.db.upsert_events(*timetree.collect(ctx, self.cfg, progress))
-                self.db.retire_calendars("timetree")
-            else:  # 안 씀: 예전 출처의 일정이 위젯에 남지 않게
-                self.db.retire_calendars("none")
-            if source != "none":
-                try:
-                    event_weather.refresh(self.cfg, self.db)  # 새 일정의 장소 → 그날 날씨
-                except Exception:
-                    log.exception("일정 장소 확인 실패")
-        except NeedLogin as e:
-            warnings.append(str(e))
-        except Exception as e:
-            log.exception("일정 수집 실패")
-            warnings.append(self._fail("일정", e))
+        calendars.sync(ctx, self.cfg, self.db, progress, warnings, self._fail)
         try:
             since = briefing.window_start(self.db).isoformat()  # 이보다 오래된 글까지 내려오면 스크롤 멈춤
             # 30개가 넘으면 관심사 계정은 돌아가며 — 그 계정들은 지난번에 본 시각까지 내려 본다 (since_by)
