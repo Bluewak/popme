@@ -25,7 +25,7 @@ import pystray
 import webview
 
 from popme.fileio import atomic_write_text
-from popme import __version__, agenda, ask, briefing, calendars, catalog, chrome, config, discovery, event_weather, mail, planner, character, update, weather
+from popme import __version__, agenda, ask, briefing, calendars, cards, catalog, chrome, config, discovery, event_weather, mail, planner, character, update, weather
 from popme.collectors import timetree
 from popme.failures import CHROME_CLOSED
 from popme.jobs import Jobs
@@ -387,9 +387,9 @@ class Api:
         b = self._jobs.db.latest_briefing()
         if not b:
             return []
-        payload = briefing.load_payload(b)
+        payload = cards.load_payload(b)
         if payload:
-            return [{**h, "html": html.escape(h["md"])} for h in briefing.headlines_from(payload["items"])]
+            return [{**h, "html": html.escape(h["md"])} for h in cards.headlines_from(payload["items"])]
         heads, _ = briefing.split_headlines(briefing.strip_schedule(b["markdown"]).partition("\n")[2])
         return [{**h, "html": _inline_md(h["md"])} for h in heads]
 
@@ -403,16 +403,16 @@ class Api:
             return {"title": "아직 브리핑이 없어요", "agenda": agenda_items, "mails": mails, "headlines": [], "details": "",
                     "none": True, "news": self._news_state()}
         title, _, body = briefing.strip_schedule(b["markdown"]).partition("\n")
-        payload = briefing.load_payload(b)
+        payload = cards.load_payload(b)
         if payload:  # 카드 형식: 화면이 카드를 직접 그림
-            heads = briefing.headlines_from(payload["items"])
+            heads = cards.headlines_from(payload["items"])
             return {
                 "title": title.lstrip("# ").strip(),
                 "agenda": agenda_items,
                 "mails": mails,
                 "headlines": [{**h, "html": html.escape(h["md"])} for h in heads],
-                "items": briefing.for_view(payload),
-                "cats": briefing.CATS,  # 분류 칸 이름은 briefing.py 한곳에서 (화면에 따로 적지 않는다)
+                "items": cards.for_view(payload),
+                "cats": cards.CATS,  # 분류 칸 이름은 cards.py 한곳에서 (화면에 따로 적지 않는다)
                 "date": b["date"],
                 "details": "",
                 "news": self._news_state(),
@@ -475,7 +475,7 @@ class Api:
     def set_card_tags(self, date, index, tags):
         """펼친 카드의 관심사 태그를 고친다 (그 카드에만 저장, 다음 브리핑에 배우지는 않음)."""
         b = self._jobs.db.briefing_for(date)
-        payload = briefing.load_payload(b)
+        payload = cards.load_payload(b)
         if not payload or not (0 <= int(index) < len(payload["items"])):
             return False
         known = catalog.tags()

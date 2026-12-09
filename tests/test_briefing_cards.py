@@ -1,5 +1,5 @@
-"""카드형 브리핑 검사 (popme/briefing.py): 형식 정리, 지어낸 링크 버리기, 제목 규칙."""
-from popme import briefing
+"""카드형 브리핑 검사 (popme/cards.py·briefing.py): 형식 정리, 지어낸 링크 버리기, 제목 규칙."""
+from popme import briefing, cards
 
 DATA = "- foo | https://x.com/a/status/1 | https://github.com/x/y/releases/tag/v2.1.294"
 
@@ -18,7 +18,7 @@ RAW = '''설명이 앞에 붙어도 됨 ```json
 
 
 def payload():
-    return briefing.clean_items(briefing.parse_json(RAW), DATA)
+    return cards.clean_items(briefing.parse_json(RAW), DATA)
 
 
 def test_parse_json_with_surrounding_text():
@@ -39,13 +39,13 @@ def test_links_not_in_data_are_dropped():
 
 
 def test_title_rules():
-    assert briefing.title_problems("Claude Code 2.1.294 — hook 수정") == ["버전 번호가 제목에 있음"]
-    assert any("자" in p for p in briefing.title_problems("가" * 40))
-    assert briefing.title_problems("Claude Code, '명령 막는 hook'이 안 막던 버그 고침") == []
+    assert cards.title_problems("Claude Code 2.1.294 — hook 수정") == ["버전 번호가 제목에 있음"]
+    assert any("자" in p for p in cards.title_problems("가" * 40))
+    assert cards.title_problems("Claude Code, '명령 막는 hook'이 안 막던 버그 고침") == []
 
 
 def test_headlines_put_important_and_urgent_first():
-    heads = briefing.headlines_from(payload()["items"])
+    heads = cards.headlines_from(payload()["items"])
     assert heads[0]["md"].startswith("Claude Code")
     assert heads[1]["urgent"] is True
 

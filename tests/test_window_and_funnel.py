@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from popme import accounts, ask, briefing, clock, discovery, funnel, stories
+from popme import accounts, ask, briefing, cards, clock, discovery, funnel, stories
 from popme.db import DB
 
 
@@ -441,7 +441,7 @@ def test_briefing_retries_once_with_low_effort_on_timeout(tmp_path, monkeypatch)
     monkeypatch.setattr(briefing.catalog, "user_tools", lambda cfg: "")
     monkeypatch.setattr(briefing.catalog, "chosen", lambda cfg: [])
     monkeypatch.setattr(briefing, "fix_titles", lambda cfg, p: p)
-    monkeypatch.setattr(briefing, "clean_items", lambda raw, data, tags: {"items": [{"title": "t"}]})
+    monkeypatch.setattr(cards, "clean_items", lambda raw, data, tags: {"items": [{"title": "t"}]})
     monkeypatch.setattr(briefing, "to_markdown", lambda h, p: h)
     monkeypatch.setattr(briefing.funnel, "measure", lambda *a: {})
     calls = []
