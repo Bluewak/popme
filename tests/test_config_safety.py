@@ -4,8 +4,7 @@ import tomllib
 
 import pytest
 
-from popme import character, config, fileio, tomledit
-from popme import setup_window as sw
+from popme import character, config, fileio, setup_config, tomledit
 
 
 def test_korean_table_name_is_quoted_and_found_again():
@@ -20,7 +19,7 @@ def test_korean_table_name_is_quoted_and_found_again():
 
 
 def test_apply_interests_with_custom_korean_id_parses():
-    text = sw.apply_interests(sw.base_text(), ["custom-축구"], {"custom-축구": {"topics": ["이적"]}})
+    text = setup_config.apply_interests(tomledit.base_text(), ["custom-축구"], {"custom-축구": {"topics": ["이적"]}})
     assert tomllib.loads(text)["news"]["picks"]["custom-축구"]["topics"] == ["이적"]
 
 
@@ -41,7 +40,7 @@ def test_atomic_write_keeps_old_file_when_replace_fails(tmp_path, monkeypatch):
 
 
 def test_save_config_refuses_broken_text_and_keeps_last_good():
-    sw.write(sw.base_text())
+    setup_config.write(tomledit.base_text())
     good = config.CONFIG_PATH.read_text(encoding="utf-8")
     with pytest.raises(ValueError):
         tomledit.save_config("[news\n")
@@ -51,7 +50,7 @@ def test_save_config_refuses_broken_text_and_keeps_last_good():
 
 
 def test_broken_config_falls_back_to_last_good_and_says_so():
-    sw.write(sw.base_text())
+    setup_config.write(tomledit.base_text())
     tomledit.save_config(tomledit.set_value(config.CONFIG_PATH.read_text(encoding="utf-8"), "user", "plan", "Max"))
     config.CONFIG_PATH.write_text('[user]\nplan = "Pro\n', encoding="utf-8")  # 따옴표 빠짐
     cfg = config.load()

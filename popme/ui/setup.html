@@ -379,7 +379,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const api = () => window.pywebview.api;
 let D, step = 0, steps = [];
 
-// 연결 안내·자주 막히는 질문은 D.help (popme/setup_window.py HELP). 여기엔 HELP에 없는 메일 서비스 안내만
+// 연결 안내·자주 막히는 질문은 D.help (popme/setup_data.py HELP). 여기엔 HELP에 없는 메일 서비스 안내만
 const MAIL_HOWTO = {
   "imap.naver.com": ["네이버 메일 → 환경설정 → <b>POP3/IMAP 설정</b>에서 IMAP 사용", "2단계 인증을 쓰면 <b>애플리케이션 비밀번호</b>를 만들어 넣어요"],
   "imap.daum.net": ["다음 메일 → 설정 → <b>IMAP/POP3</b>에서 IMAP 사용", "카카오 계정 비밀번호 또는 앱 비밀번호를 넣어요"],
@@ -668,7 +668,7 @@ function calMode() {
   return D.calendar_apps[app].source;
 }
 
-// 주소(ICS)로 연결할 때의 안내 키 (setup_window.HELP)
+// 주소(ICS)로 연결할 때의 안내 키 (setup_data.HELP)
 function icsKey() {
   const app = radio("cal");
   if (app === "minical") return radio("via") === "google" ? "google" : "icloud_ics";
@@ -735,7 +735,7 @@ function davList(cals) {  // [{name, url, color, on}] → 체크 목록
 }
 const davChosen = () => [...document.querySelectorAll("#dav-cals input:checked")].map(c => ({ name: c.dataset.name, url: c.dataset.url }));
 
-// 「… 열기」 뒤 15분 동안 클립보드를 본다. 앱 암호·캘린더 주소 모양(setup_window.CLIP[kind])일 때만 파이썬이
+// 「… 열기」 뒤 15분 동안 클립보드를 본다. 앱 암호·캘린더 주소 모양(setup_data.CLIP[kind])일 때만 파이썬이
 // 꺼내 주고 클립보드에서 지운다 — 다른 내용은 화면에 넘어오지 않는다. keep=true면 여러 번 받는다 (캘린더 여러 개)
 let clipPoll = null;
 function stopClip() { clearInterval(clipPoll); clipPoll = null; }
@@ -753,7 +753,7 @@ function watchClipboard(kind, stepName, onFound, keep = false) {
 
 // 「AI한테 해결 요청하기」: 채팅처럼 내 질문(오른쪽)과 답(왼쪽)이 쌓이고, 길어지면 대화 칸 안에서 스크롤한다.
 // 자주 막히는 곳은 누르면 정해진 답(D.help[key].faq), 목록에 없는 상황은 적어 보내면 AI가 — 이 단계 안내 안에서만,
-// 앞 대화를 맥락으로 받아 답한다 (setup_window.ask_help). 대화는 단계(key)별로 남는다
+// 앞 대화를 맥락으로 받아 답한다 (setup_checks.ask_help). 대화는 단계(key)별로 남는다
 const helps = {}, chats = {};  // chats: key → [{who: "me"|"ai", text | html, from, err, wait}]
 function mountHelp(box, keyFn) {
   const toggle = el("a", { className: "help-toggle", textContent: "AI한테 해결 요청하기" });
@@ -874,7 +874,7 @@ const MAIL_SECRET = {
   gmail: "🔒 이 PC에만 저장되고 다른 곳으로 보내지 않아요. 구글 계정 → 앱 비밀번호에서 POPME를 지우면 바로 끊겨요.",
   other: "🔒 이 PC에만 저장되고 다른 곳으로 보내지 않아요. 2단계 인증을 켜고 앱 비밀번호를 쓰면 더 안전해요 — 언제든 지울 수 있거든요.",
 };
-// 저장된 것과 같은 계정이고 비밀번호 칸을 비워 뒀으면 저장된 비밀번호를 쓴다 (계정을 바꾸면 안 쓴다 — setup_window.saved_mail_password)
+// 저장된 것과 같은 계정이고 비밀번호 칸을 비워 뒀으면 저장된 비밀번호를 쓴다 (계정을 바꾸면 안 쓴다 — setup_checks.saved_mail_password)
 const savedSame = () => D.mail.has_password && !$("#mail-pw").value.trim()
   && mailUser().toLowerCase() === (D.mail.user || "").toLowerCase() && mailHost() === D.mail.host;
 // 연결이 확인된 (서버|주소|비밀번호). 칸을 바꾸면 달라져서 다시 확인해야 「다음」으로 간다
@@ -939,7 +939,7 @@ async function mailCheck(first) {  // 반환: 연결됐나
   return r.ok;
 }
 
-// 로그인: 사이트별 「로그인 열기」 → 전용 Chrome에서 사용자가 직접 로그인 → 3초마다 확인해 ✓ (setup_window.login_status)
+// 로그인: 사이트별 「로그인 열기」 → 전용 Chrome에서 사용자가 직접 로그인 → 3초마다 확인해 ✓ (setup_checks.login_status)
 let loginPoll = null;
 const login = {};  // site → true/false/null, chrome: 전용 Chrome이 켜져 있나
 const loginSites = () => ["x", "threads", ...(calMode() === "timetree" ? ["timetree"] : [])];

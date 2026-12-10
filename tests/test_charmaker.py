@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 
 from popme import character, charmaker as cm, config, persona
-from popme import setup_window as sw
+from popme import setup_config, setup_window as sw, tomledit
 
 INFO = {"name": "모모", "call_user": "주인님", "tone": "bright", "detail": "복숭아를 좋아하는 강아지"}
 
@@ -76,7 +76,7 @@ def test_never_overwrites_existing_character(folder):
     (folder / "character-2.toml").write_text("mine", encoding="utf-8")
     assert cm.save(cm.clean(INFO)) == "character-3.toml"
     assert (folder / "character.toml").read_text(encoding="utf-8") == "mine"
-    assert [c["name"] for c in sw.characters() if c["file"] == "character-3.toml"] == ["모모"]
+    assert [c["name"] for c in setup_config.characters() if c["file"] == "character-3.toml"] == ["모모"]
 
 
 def test_name_required_and_text_cleaned(folder):
@@ -143,9 +143,9 @@ def test_bad_image_says_so(folder):
 
 
 def test_wizard_save_creates_character_and_points_config(folder, monkeypatch, tmp_path):
-    monkeypatch.setattr(sw, "base_text", lambda: config.EXAMPLE_CONFIG.read_text(encoding="utf-8"))
+    monkeypatch.setattr(tomledit, "base_text", lambda: config.EXAMPLE_CONFIG.read_text(encoding="utf-8"))
     written = {}
-    monkeypatch.setattr(sw, "write", lambda t: written.update(text=t))
+    monkeypatch.setattr(setup_config, "write", lambda t: written.update(text=t))
     r = sw.Api().save({"provider": "claude", "plan": "Claude Pro", "tools": "Claude Code", "briefing_after": "09:00",
                        "source": "none", "ics": [], "use_windows_location": True, "mail": None,
                        "character": "character.example.toml", "new_character": INFO})
