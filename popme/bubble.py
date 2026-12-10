@@ -113,7 +113,8 @@ class Bubble:
     """text를 담은 말풍선. size = 최종 픽셀 크기, tip = 꼬리 끝 좌표(캔버스 기준)."""
 
     def __init__(self, text, scale, tail="down", name=""):
-        """tail="down": 아래로 꼬리 (머리 위 말풍선), "right": 오른쪽으로 꼬리 (패널이 열려 있을 때 옆 말풍선)"""
+        """tail="down": 아래로 꼬리 (머리 위 말풍선), "right": 오른쪽으로 꼬리 (창이 머리 위에 열려 있을 때 왼쪽 옆 말풍선),
+        "left": 왼쪽으로 꼬리 (창이 왼쪽에 열려 있을 때 오른쪽 옆 말풍선)"""
         s = scale
         self.text, self.tail, self.name = text, tail, name
         self.font = MixFont(int(15 * s))
@@ -125,11 +126,12 @@ class Bubble:
         tag_h, tail_h = int(22 * s), int(18 * s)
         bw = max(int(text_w + 32 * s), int(110 * s))
         bh = int(len(self.lines) * self.line_h + 30 * s)
-        self.box = (self.m, self.m + tag_h // 2, self.m + bw, self.m + tag_h // 2 + bh)
+        left = self.m + (tail_h if tail == "left" else 0)  # 왼쪽 꼬리면 몸통을 꼬리만큼 오른쪽으로
+        self.box = (left, self.m + tag_h // 2, left + bw, self.m + tag_h // 2 + bh)
         x0, y0, x1, y1 = self.box
-        if tail == "right":
+        if tail in ("right", "left"):
             self.size = (bw + tail_h + 2 * self.m, tag_h // 2 + bh + 2 * self.m)
-            self.tip = (x1 + tail_h, y0 + int(bh * 0.62))
+            self.tip = (x1 + tail_h if tail == "right" else x0 - tail_h, y0 + int(bh * 0.62))
         else:
             self.size = (bw + 2 * self.m, tag_h // 2 + bh + tail_h + 2 * self.m)
             self.tip = (x1 - int(14 * s), y1 + tail_h)
@@ -146,6 +148,9 @@ class Bubble:
         if self.tail == "right":
             ty = self.tip[1] * k
             tail = [(x1 - 6 * k, ty - 14 * s * k), (x1 - 6 * k, ty + 4 * s * k), (self.tip[0] * k, ty)]
+        elif self.tail == "left":
+            ty = self.tip[1] * k
+            tail = [(x0 + 6 * k, ty - 14 * s * k), (x0 + 6 * k, ty + 4 * s * k), (self.tip[0] * k, ty)]
         else:
             tail = [(x1 - 46 * s * k, y1 - 6 * k), (x1 - 24 * s * k, y1 - 6 * k), (self.tip[0] * k, self.tip[1] * k)]
         mask = Image.new("L", (W, H), 0)

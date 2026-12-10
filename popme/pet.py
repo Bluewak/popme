@@ -13,7 +13,7 @@ from ctypes import wintypes
 
 from PIL import Image, ImageChops, ImageDraw
 
-from popme import config
+from popme import config, placement
 
 log = logging.getLogger(__name__)
 FILES = {"idle": "pet", "busy": "pet_busy", "happy": "pet_happy", "alert": "pet_alert", "sleepy": "pet_sleepy"}
@@ -47,6 +47,7 @@ g32.CreateCompatibleDC.argtypes = [wintypes.HDC]
 u32.GetDC.restype = wintypes.HDC
 u32.GetDC.argtypes = [wintypes.HWND]
 HWND_TOPMOST = wintypes.HWND(-1)
+SPEECH_TAIL = {"above": "down", "left": "right", "right": "left"}  # 한 줄 말풍선 자리 → 꼬리 방향 (popme/bubble.py)
 WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_TIMER = 0x2, 0x201, 0x202, 0x200, 0x113
 WM_RBUTTONUP = 0x205
 
@@ -159,6 +160,7 @@ class PetWindow:
         self._bubble_rect = None  # 창 기준 말풍선 영역 (클릭 판정)
         self.ready = threading.Event()
         self._tail = None        # 큰 말풍선·패널로 잇는 꼬리의 밑변 중심 (화면 좌표)
+        self._tail_tip, self._tail_side = (0, 0), "above"  # 꼬리 끝(캐릭터 기준)·창의 방향 (set_tail이 정한다)
         self._attached = None    # 꼬리로 이어진 창(큰 말풍선·패널) — 끌 때 같이 옮긴다
         self._tail_cache = None
         self._rub = {"x": None, "dir": 0, "flips": []}  # 쓰다듬기(좌우 문지르기) 감지
@@ -186,13 +188,13 @@ class PetWindow:
         ax, ay = self._anchor
         return ax - self.px, ay - self.px, ax, ay
 
-    def say(self, text, secs=6.0, side=False):
+    def say(self, text, secs=6.0, side="above"):
         """한 줄 말풍선: 통! 튀어나와 한 글자씩 쓰고, secs초 머문 뒤 사라진다.
-        side=True면 왼쪽 옆에서 말한다 (위쪽에 패널·큰 말풍선이 열려 있을 때)."""
+        side: "above"(머리 위) | "left"·"right"(몸 옆 — 큰 말풍선·패널이 열려 있을 때 비키는 쪽, placement.speech_spot)."""
         from popme.bubble import Bubble
         if not self.ready.wait(10) or self.hidden:  # 창이 뜨기 전이면 잠깐 기다리고, 숨겨져 있으면 말 안 함
             return
-        b = Bubble(text, self.scale, tail="right" if side else "down", name=self.name)
+        b = Bubble(text, self.scale, tail=SPEECH_TAIL[side], name=self.name)
         typing = b.total / 28
         self._speech = {"bubble": b, "t0": time.time(), "end": time.time() + 0.2 + typing + secs, "side": side}
 
@@ -201,15 +203,21 @@ class PetWindow:
         from popme.bubble import Bubble
         sp = self._speech
         if sp and sp["side"] != side:
-            self._speech = {**sp, "bubble": Bubble(sp["bubble"].text, self.scale, tail="right" if side else "down", name=self.name),
+            self._speech = {**sp, "bubble": Bubble(sp["bubble"].text, self.scale, tail=SPEECH_TAIL[side], name=self.name),
                             "side": side, "moved": True}
 
-    def set_tail(self, base, fill=(255, 246, 222), attached=None):
-        """큰 말풍선·패널이 열렸을 때: 그 창 아래 가장자리(base, 화면 좌표)에서 머리까지 꼬리를 그린다.
+    def set_tail(self, base, fill=(255, 246, 222), attached=None, tip=None, side="above"):
+        """큰 말풍선·패널이 열렸을 때: 그 창 가장자리(base, 화면 좌표)에서 캐릭터까지 꼬리를 그린다.
+        side: 캐릭터에서 본 창의 방향 (popme/placement.py). tip: 꼬리 끝(화면 좌표) — 없으면 머리 왼쪽 위.
         attached: 그 창의 hwnd — 캐릭터를 끄는 동안 창도 같이 움직여서 꼬리가 늘어나지 않게 한다."""
-        if fill != getattr(self, "_tail_fill", None):
+        if not base:  # 창이 닫힘 — 캐릭터 창이 아직 안 떴어도 (켜자마자) 탈 없이
+            self._tail = self._attached = None
+            return
+        ax, ay = self._anchor
+        tip = (tip[0] - ax, tip[1] - ay) if tip else (-self.px * 0.40, -self.px * 0.80)  # 캐릭터 기준 (끌어도 그대로)
+        if (fill, tip, side) != (getattr(self, "_tail_fill", None), getattr(self, "_tail_tip", None), getattr(self, "_tail_side", None)):
             self._tail_cache = None
-        self._tail_fill = fill
+        self._tail_fill, self._tail_tip, self._tail_side = fill, tip, side
         self._tail = base
         self._attached = attached if base else None
         if base and self.hwnd:  # 꼬리가 패널 테두리를 덮도록 캐릭터 창을 맨 위로
@@ -221,12 +229,12 @@ class PetWindow:
         ax, ay = self._anchor
         s = self.scale
         bx, by = self._tail[0] - ax, self._tail[1] - ay
-        tx, ty = -self.px * 0.40, -self.px * 0.80
-        key = (bx, by, round(tx), round(ty))
+        tx, ty = self._tail_tip
+        key = (bx, by, round(tx), round(ty), self._tail_side)
         if self._tail_cache and self._tail_cache[0] == key:
             return self._tail_cache[1]
         hw, lw, k = 13 * s, max(2, 2.5 * s), 3
-        pts = [(bx - hw, by - 4 * s), (bx + hw, by - 4 * s), (tx, ty)]
+        pts = placement.tail_points((bx, by), self._tail_side, (tx, ty), hw, 4 * s)
         x0, y0 = int(min(p[0] for p in pts) - 4 * s), int(min(p[1] for p in pts) - 4 * s)
         x1, y1 = int(max(p[0] for p in pts) + 4 * s), int(max(p[1] for p in pts) + 4 * s)
         big = Image.new("RGBA", ((x1 - x0) * k, (y1 - y0) * k), (0, 0, 0, 0))
@@ -366,8 +374,9 @@ class PetWindow:
         if now > sp["end"]:  # 퇴장: 0.3초 페이드
             alpha = max(0.0, 1 - (now - sp["end"]) / 0.3)
             img.putalpha(img.getchannel("A").point(lambda v: int(v * alpha)))
-        # 꼬리 끝: 위 말풍선은 머리 왼쪽 위, 옆 말풍선은 몸 왼쪽 가운데
-        target = (-self.px * 0.86, -self.px * 0.45) if sp["side"] else (-self.px * 0.40, -self.px * 0.80)
+        # 꼬리 끝: 위 말풍선은 머리 왼쪽 위, 옆 말풍선은 몸 왼쪽·오른쪽 가운데
+        target = {"left": (-self.px * 0.86, -self.px * 0.45), "right": (-self.px * 0.14, -self.px * 0.45)}.get(
+            sp["side"], (-self.px * 0.40, -self.px * 0.80))
         return img, (int(target[0] - tip[0]), int(target[1] - tip[1]))
 
     def _render(self):
