@@ -133,7 +133,34 @@ X보다 먼저 같은 Chrome 연결을 쓰는 단계라 이번 PR의 위험을 �
 
 **PR2b 확인 방법**: PR2와 같다. 원래 `discovery.py`를 `tests/legacy_discovery.py`로 복사하고, 같은 DB를 둘로 복사해 옛것과 새것으로 같은 순서(`update` → `update_threads` → `evaluate` → `needs_check` → 프로필 확인 흉내 → `evaluate` → `review` → `remember_verdicts` → `backfill_verdicts`)를 돌린 뒤 `candidates` 표 전체, `to_review`, `account_ledger`, `idle`, `ledger`, `for_view(candidates)` 결과가 같은지 본다. 갈래(company·global·ko·threads)·실적 후보·정리 추천·추천 이유가 모두 한 번 이상 나오게 데이터를 넣는다. 확인 뒤 복사본은 지운다.
 
-### PR3 — 화면 경계 (경계만, 시작할 때 자세히)
+### PR3 자세한 설계 (2026-12-10)
+`setup_window.py`(807줄)는 확인 로직·설정 쓰기·창이 한 파일에 있고, `app.py`(839줄)는 캐릭터·창·알림·데이터 연결이 한 클래스(`Api`)에 있다.
+둘은 사정이 달라 다르게 나눈다.
+
+**설정 창: 파일 셋으로**
+
+| 새 자리 | 하는 일 | 옮겨 오는 것 |
+|---|---|---|
+| `popme/setup_checks.py` | 연결 확인 (화면 없이 돌 수 있는 것) | 메일(`host_from_mx`, `guess_mail_host`, `saved_mail_password`, `_mail_login_error`, `check_mail`, `mail_supported`), 캘린더(`check_ics`, `_check_url`, `check_caldav`), AI(`_llm_cfg`, `ai_status`, `ai_test`, `_console`, `open_ai_setup`, `ask_help`, `_plain`, `HELP_TURNS`), 로그인(`_chrome_port`, `login_status`, `open_login`, `chrome_found`), 지명(`geocode_place`) |
+| `popme/setup_config.py` | 지금 값 읽기 · 고른 값 검사 · config.toml 쓰기 | `current`, `characters`, `image_uri`, `saved_password`, `charmaker_tones`, `interest_choices`, `validate`, `validate_interests`, `taste_of`, `apply_interests`, `save_interest_choices`, `apply`, `write`, `request_first_briefing` |
+| `popme/setup_window.py` | 창과 명령줄 | `Api`(JS 연결), `main`, `UI`, `python -m popme.setup_window check-ics …` 등 명령 (AI 안내가 이 명령을 쓰므로 자리 그대로) |
+
+- 옛 이름 다시 내보내기(`base_text`, `set_value`, `setup_data`의 표들, `_clipboard`, `take_clipboard` — `# noqa: F401 (예전 이름)`)를 없앤다. 테스트는 `tomledit`·`setup_data`·`winclip`을 직접 본다.
+
+**캐릭터 위젯: 순수한 판단만 뺀다**
+`Api`의 메서드 대부분은 창·트레이·캐릭터 창·스레드 상태(`self._pet`, `self._mode`, `self._tray` 등)를 함께 만진다. 이것을 클래스 여럿으로
+나누면 서로의 상태를 `self.app._x`로 다시 부르게 되어 결합은 그대로이고 코드만 늘어난다. 그래서 상태 없이 계산만 하는 부분을 빼낸다.
+- `popme/chatter.py`: 잡담 고르기 — 지금 `_chatter`가 DB·날씨·일정·헤드라인을 보고 만드는 (대사 종류, 가중치, 값) 목록을 순수 함수
+  `options(db, cfg, char, said_today, now, headlines) -> list` 로. `Api._chatter`는 이 목록에서 하나 뽑아 말하는 것만 남는다.
+- 표정 고르기(행동 루프의 기쁨 > 수집 중 > 경고 > 잠 > 졸음 > 무작위 순서)도 순수 함수 `chatter.mood(...) -> str` 로.
+- 나머지(창 위치·모드, 알림, 시작 배선)는 `app.py`에 둔다. 창·트레이 없이는 시험할 수 없는 코드라 옮겨도 검증이 안 되고, 얻는 것도 없다.
+
+**PR3 확인 방법**
+1. 설정 창: 옮긴 함수의 본문이 원래와 같은지 AST로 대조하는 스크립트를 PR에 남기지 않고 돌려 결과를 PR 본문에 적는다 (기존 `tests/test_setup_window.py` 등 설정 창 테스트 334줄도 통과).
+2. 캐릭터: 빼내기 전에 지금 `Api._chatter`·행동 루프의 고르기를 고정하는 테스트를 먼저 만든다 — 가짜 DB·날씨·시각으로 `random.choices`에 넘어간
+   목록과 고른 표정을 기록해, 빼낸 뒤에도 같은지 본다.
+
+### PR3 — 화면 경계 (처음 정한 경계)
 - `app.py`의 `Api`(약 600줄)에서 캐릭터 행동·말풍선 루프(`_behavior_loop`, `_chatter`, `_say` 등)와
   알림(`_alert`, `_alert_loop`, `_update_loop`)을 떼어 낸다. `Api`는 화면 JS와 이어 주는 얇은 층으로 남긴다.
 - `setup_window.py`의 확인 로직(`check_mail`, `check_ics`, `check_caldav`, `ai_status`, `ai_test`, `login_status`,
