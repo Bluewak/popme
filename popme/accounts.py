@@ -18,7 +18,7 @@ def core_accounts(cfg, db):
     accts = {a["handle"].lower(): a for a in cfg.get("x", {}).get("accounts", [])}
     for a in catalog.x_accounts(cfg):
         accts.setdefault(a["handle"].lower(), a)
-    for c in discovery.added(db, "x"):
+    for c in discovery.ledger.added(db, "x"):
         accts.setdefault(c["handle"].lower(), {"handle": c["handle"], "name": c["name"] or c["handle"],
                                                "group": ADDED_GROUP, "focus": c["reason"]})
     return list(accts.values())
@@ -147,7 +147,7 @@ def list_members(cfg, everyone=False):
 def watch_sources(cfg, db):
     """보는 X 계정(소문자) → "direct"(내가 정한 핵심 계정·발굴로 추가한 계정) | "interest"(고른 관심사에 딸린 계정)."""
     src = {a["handle"].lower(): "direct" for a in cfg.get("x", {}).get("accounts", [])}
-    for c in discovery.added(db, "x"):
+    for c in discovery.ledger.added(db, "x"):
         src.setdefault(c["handle"].lower(), "direct")
     for a in catalog.x_accounts(cfg):
         src.setdefault(a["handle"].lower(), "interest")
@@ -296,7 +296,7 @@ def mark_x_visited(handles):
 
 def threads_accounts(cfg, db):
     users = {u.lower(): u for u in cfg.get("threads", {}).get("accounts", [])}
-    for c in discovery.added(db, "threads"):
+    for c in discovery.ledger.added(db, "threads"):
         u = c["handle"].split("/", 1)[1]
         users.setdefault(u.lower(), u)
     return list(users.values())

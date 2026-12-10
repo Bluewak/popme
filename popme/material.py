@@ -186,7 +186,7 @@ def fit_added(db, posts, budget=None):
     size = {h: sum(len(l) + 1 for _, ls in ps for l in ls) for h, ps in posts.items()}
     if sum(size.values()) <= budget:
         return {h: {t["id"] for t, _ in ps} for h, ps in posts.items()}
-    led = discovery.ledger(db, discovery.settings(None)["proof_window_days"])
+    led = discovery.ledger.ledger(db, discovery.common.settings(None)["proof_window_days"])
     order = sorted(posts, key=lambda h: (-len(led.get(h.lower(), {}).get("used", [])), h.lower()))
     ranked = {h: sorted(posts[h], key=lambda p: -(p[0]["likes"] or 0)) for h in order}
     kept, used, turn = {h: set() for h in order}, 0, 0
@@ -263,7 +263,7 @@ def build_data(cfg, db, since_iso, with_events=False, late_since=None):
         parts += [f"- [{i['grp']} / {i['source']}{tag_of.get(i['source'], '')}] {i['title']} — {i['summary']} | {i['url']}"
                   for i in items]
 
-    cands = discovery.candidates(db, limit=5)
+    cands = discovery.view.candidates(db, limit=5)
     if cands:
         parts.append("# 발굴 후보")
         parts += [f"- [{c.get('platform') or 'x'}] @{c['handle'].split('/')[-1]} ({c['name'] or ''}): {c['reason']}"

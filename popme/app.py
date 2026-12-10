@@ -323,7 +323,7 @@ class Api:
             options.append(("schedule_tomorrow", 1, {"title": tomorrow[0]["title"]}))
         if heads:
             options.append(("briefing_tease", 2, {"headline": character.plain(random.choice(heads)["html"])}))
-        if discovery.candidates(db, limit=1):
+        if discovery.view.candidates(db, limit=1):
             options.append(("discovery", 1, {}))
         cat, _, kw = random.choices(options, weights=[o[1] for o in options])[0]
         key = kw.pop("_key", None) if isinstance(kw, dict) else None
@@ -539,16 +539,16 @@ class Api:
     def get_candidates(self):
         if not getattr(self, "_verdicts_filled", False):  # 이 기능 전에 쓴 브리핑의 발굴 판단도 보이게
             self._verdicts_filled = True
-            discovery.backfill_verdicts(self._jobs.db)
-        return [discovery.for_view(c) for c in discovery.candidates(self._jobs.db, limit=15)]
+            discovery.ledger.backfill_verdicts(self._jobs.db)
+        return [discovery.view.for_view(c) for c in discovery.view.candidates(self._jobs.db, limit=15)]
 
     def get_review(self):
         """정리 추천: 꾸준함 기준에 4주 넘게 못 미쳤거나, 글은 많이 들어오는데 브리핑에 안 쓰이는 승인 계정."""
-        return [discovery.for_view(c) for c in discovery.to_review(self._jobs.db, self._jobs.cfg)]
+        return [discovery.view.for_view(c) for c in discovery.checks.to_review(self._jobs.db, self._jobs.cfg)]
 
     def get_ledger(self):
         """추가한 계정 장부: 30일 글 수와 브리핑에 쓰인 횟수 (많이 쓰인 순)."""
-        rows = discovery.account_ledger(self._jobs.db, discovery.settings(self._jobs.cfg))
+        rows = discovery.ledger.account_ledger(self._jobs.db, discovery.common.settings(self._jobs.cfg))
         rows.sort(key=lambda c: (-c["used56"], -c["posts30"]))
         return [{k: c.get(k) for k in ("handle", "name", "platform", "posts30", "used30", "used56", "kept_at")}
                 for c in rows]

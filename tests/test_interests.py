@@ -149,7 +149,7 @@ def test_build_data_includes_late_seen_posts_of_rotating_accounts(monkeypatch):
         {"handle": h, "name": h, "group": "", "focus": ""} for h in ("old", "fresh", "busy")])
     monkeypatch.setattr(accounts, "threads_accounts", lambda cfg, db: [])
     monkeypatch.setattr(material, "rss_items", lambda cfg, db, s, new_after=None: [])
-    monkeypatch.setattr(material.discovery, "candidates", lambda db, limit=5: [])
+    monkeypatch.setattr(material.discovery.view, "candidates", lambda db, limit=5: [])
 
     def tw(i, author, created, collected, likes=100, kind="post", ref=None, via=None):
         db.upsert_tweets([{"id": i, "author": author, "text": f"글 {i} 끝", "created_at": created.isoformat(),

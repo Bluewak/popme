@@ -66,7 +66,7 @@ def test_threads_section_takes_only_search_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(accounts, "core_accounts", lambda cfg, db: [])
     monkeypatch.setattr(accounts, "threads_accounts", lambda cfg, db: [])
     monkeypatch.setattr(material, "rss_items", lambda *a, **k: [])
-    monkeypatch.setattr(material.discovery, "candidates", lambda db, limit=5: [])
+    monkeypatch.setattr(material.discovery.view, "candidates", lambda db, limit=5: [])
     now = datetime.now(timezone.utc)
     since = (now - timedelta(hours=21)).isoformat()
     _tw(db, "t1", now - timedelta(hours=2), now - timedelta(hours=1), "th-tag:AI", "threads")
@@ -79,7 +79,7 @@ def _bare(monkeypatch, th_users=()):
     monkeypatch.setattr(accounts, "core_accounts", lambda cfg, db: [])
     monkeypatch.setattr(accounts, "threads_accounts", lambda cfg, db: list(th_users))
     monkeypatch.setattr(material, "rss_items", lambda *a, **k: [])
-    monkeypatch.setattr(material.discovery, "candidates", lambda db, limit=5: [])
+    monkeypatch.setattr(material.discovery.view, "candidates", lambda db, limit=5: [])
 
 
 def test_late_threads_tag_posts_go_in_once(tmp_path, monkeypatch):
@@ -206,11 +206,11 @@ def test_news_search_keeps_biggest_story_over_latest_singles(tmp_path, monkeypat
 
 
 def test_verdict_found_anywhere_near_the_start():
-    assert discovery.verdict_of("판단 보류: 대표글 없음") == ("대표글 없음", "보류")
-    assert discovery.verdict_of("보류: 근거 부족") == ("근거 부족", "보류")
-    assert discovery.verdict_of("비추천: 홍보 위주") == ("홍보 위주", "비추천")
-    assert discovery.verdict_of("에이전트 실험을 꾸준히 공유") == ("에이전트 실험을 꾸준히 공유", "추천")
-    assert discovery.verdict_of("추천: 실험 공유") == ("실험 공유", "추천")
+    assert discovery.ledger.verdict_of("판단 보류: 대표글 없음") == ("대표글 없음", "보류")
+    assert discovery.ledger.verdict_of("보류: 근거 부족") == ("근거 부족", "보류")
+    assert discovery.ledger.verdict_of("비추천: 홍보 위주") == ("홍보 위주", "비추천")
+    assert discovery.ledger.verdict_of("에이전트 실험을 꾸준히 공유") == ("에이전트 실험을 꾸준히 공유", "추천")
+    assert discovery.ledger.verdict_of("추천: 실험 공유") == ("실험 공유", "추천")
 
 
 def test_question_data_names_the_briefing_date(tmp_path, monkeypatch):
@@ -272,7 +272,7 @@ def _material(monkeypatch, db, handles, since, late_since=None):
                         lambda cfg, db: [{"handle": h, "name": h, "group": "g", "focus": "f"} for h in handles])
     monkeypatch.setattr(accounts, "threads_accounts", lambda cfg, db: [])
     monkeypatch.setattr(material, "rss_items", lambda *a, **k: [])
-    monkeypatch.setattr(material.discovery, "candidates", lambda db, limit=5: [])
+    monkeypatch.setattr(material.discovery.view, "candidates", lambda db, limit=5: [])
     return material.build_data({}, db, since.isoformat(), late_since=late_since)
 
 
@@ -357,7 +357,7 @@ def _x_setup(monkeypatch, added, mine=("me",)):
     monkeypatch.setattr(accounts, "core_accounts", lambda cfg, db: accts)
     monkeypatch.setattr(accounts, "threads_accounts", lambda cfg, db: [])
     monkeypatch.setattr(material, "rss_items", lambda *a, **k: [])
-    monkeypatch.setattr(material.discovery, "candidates", lambda db, limit=5: [])
+    monkeypatch.setattr(material.discovery.view, "candidates", lambda db, limit=5: [])
     monkeypatch.setattr(material, "talked_about", lambda *a, **k: [])
 
 

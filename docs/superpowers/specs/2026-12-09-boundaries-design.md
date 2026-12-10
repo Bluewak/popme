@@ -115,6 +115,24 @@ X보다 먼저 같은 Chrome 연결을 쓰는 단계라 이번 PR의 위험을 �
    `briefing._short`, `briefing.DATE_RE` 등)이 남지 않았는지 `grep`.
 3. 머지 뒤 첫 아침 브리핑이 평소처럼 만들어졌는지 (카드 수·「수집 상태」) 본다.
 
+### PR2b — 발굴 경계 (2026-12-10, 사용자가 A안 선택)
+`discovery.py`(612줄)는 후보 모으기·단계 판정·브리핑 장부·탭 표시가 섞여 있다. `popme/discovery/` 폴더로 나눈다
+(`discovery.py`와 `discovery/`는 함께 있을 수 없어 한 번에 옮긴다). 폴더의 `__init__.py`는 설명(지금 모듈 독스트링)과 하위 모듈 import만 둔다 — 부르는 쪽이 `discovery.pool.update`처럼 쓰려면 하위 모듈이 불려 있어야 해서 (구현 때 정함). 이름은 다시 내보내지 않는다.
+
+| 파일 | 하는 일 | 옮겨 오는 것 |
+|---|---|---|
+| `discovery/common.py` | 설정·갈래·시간 도우미 | `DEFAULTS`, `KIND_LABEL`, `settings`, `kind_of`, `_now`→`now`, `_ago`→`ago`, `_week`→`week`, `_split`→`split` (다른 파일이 쓰므로 밑줄을 뗀다) |
+| `discovery/ledger.py` | 브리핑 장부와 추천 이유 기억 | `X_POST`, `TH_POST`, `ledger`, `_posts30`, `account_ledger`, `idle`, `added`, `CARD_TITLE`, `VERDICTS`, `verdict_of`, `remember_verdicts`, `backfill_verdicts` |
+| `discovery/pool.py` | 0단계 후보 모으기 (X·Threads·실적) | `BROAD_TAGS`, `growth`, `_drop_stale`, `_interest_of`, `_proof`, `_proof_reason`, `update`, `_recommended`, `update_threads` |
+| `discovery/checks.py` | 1·2단계 판정과 승인 계정 점검 | `EXEMPT`, `TOPIC`, `consistency`, `_judge`, `evaluate`, `needs_check`, `review`, `to_review` |
+| `discovery/view.py` | 발굴 탭·브리핑에 보일 후보 | `_count`, `tags`, `for_view`, `candidates` |
+
+- 의존 방향: `common` ← `ledger` ← `pool`·`checks`. `view`는 다른 발굴 파일을 가져오지 않는다. 같은 폴더 안에서도 `from popme.discovery import common` 처럼 모듈째 가져와 `common.now()`로 부른다 (테스트가 모듈 속성을 바꿔 끼울 수 있게).
+- 함수 안 지연 import(`catalog`, `fieldscale`)는 그대로 둔다.
+- 부르는 쪽: `social`(pool·checks), `material`(common·ledger·view), `app`(common·checks·ledger·view), `jobs`·`accounts`(ledger). `db.py`·`fieldscale.py` 주석의 `discovery.X`도 새 이름으로.
+
+**PR2b 확인 방법**: PR2와 같다. 원래 `discovery.py`를 `tests/legacy_discovery.py`로 복사하고, 같은 DB를 둘로 복사해 옛것과 새것으로 같은 순서(`update` → `update_threads` → `evaluate` → `needs_check` → 프로필 확인 흉내 → `evaluate` → `review` → `remember_verdicts` → `backfill_verdicts`)를 돌린 뒤 `candidates` 표 전체, `to_review`, `account_ledger`, `idle`, `ledger`, `for_view(candidates)` 결과가 같은지 본다. 갈래(company·global·ko·threads)·실적 후보·정리 추천·추천 이유가 모두 한 번 이상 나오게 데이터를 넣는다. 확인 뒤 복사본은 지운다.
+
 ### PR3 — 화면 경계 (경계만, 시작할 때 자세히)
 - `app.py`의 `Api`(약 600줄)에서 캐릭터 행동·말풍선 루프(`_behavior_loop`, `_chatter`, `_say` 등)와
   알림(`_alert`, `_alert_loop`, `_update_loop`)을 떼어 낸다. `Api`는 화면 JS와 이어 주는 얇은 층으로 남긴다.

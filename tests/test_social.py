@@ -42,9 +42,9 @@ def test_collect_threads_failure_stays_inside(monkeypatch):
 
 def test_check_candidates_uses_platform_collector(monkeypatch):
     called = []
-    monkeypatch.setattr(social.discovery, "evaluate", lambda db, cfg, platform: None)
-    monkeypatch.setattr(social.discovery, "review", lambda db, cfg, platform: None)
-    monkeypatch.setattr(social.discovery, "needs_check", lambda db, cfg, platform: ["threads/a"])
+    monkeypatch.setattr(social.discovery.checks, "evaluate", lambda db, cfg, platform: None)
+    monkeypatch.setattr(social.discovery.checks, "review", lambda db, cfg, platform: None)
+    monkeypatch.setattr(social.discovery.checks, "needs_check", lambda db, cfg, platform: ["threads/a"])
     monkeypatch.setattr(social.threads, "check_profiles", lambda ctx, names, progress, users: called.append(names) or [])
     monkeypatch.setattr(social.x, "check_profiles", lambda *a: called.append("x"))
     db = FakeDB()
@@ -53,7 +53,7 @@ def test_check_candidates_uses_platform_collector(monkeypatch):
 
 
 def test_check_candidates_failure_goes_to_notes(monkeypatch):
-    monkeypatch.setattr(social.discovery, "evaluate", boom)
+    monkeypatch.setattr(social.discovery.checks, "evaluate", boom)
     notes, warnings = [], []
     social.check_candidates("x", None, {}, FakeDB(), notes, warnings, print)
     assert notes == ["발굴 후보 확인 실패 (x): boom"] and warnings == []
