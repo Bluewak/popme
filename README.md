@@ -1,10 +1,6 @@
 <div align="center">
 
-<img src="popme/defaults/characters/poppy/pet.png" width="88" alt="포피">&nbsp;&nbsp;
-<img src="popme/defaults/characters/tori/pet.png" width="88" alt="토리">&nbsp;&nbsp;
-<img src="popme/defaults/characters/muk/pet.png" width="88" alt="묵이">
-
-# POPME
+<img src="docs/readme/banner.png" alt="POPME — 웹에서 쇽샥 모아 와서 아침마다 건네는 브리핑 비서" width="100%">
 
 **Windows 화면 구석에 사는 데스크톱 브리핑 비서**
 

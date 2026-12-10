@@ -10,3 +10,6 @@ requirements.txt export-ignore
 tests export-ignore
 tools export-ignore
 docs/INTERESTS-DESIGN.md export-ignore
+docs/superpowers export-ignore
+docs/readme/banner.html export-ignore
+docs/readme/make_banner.py export-ignore
