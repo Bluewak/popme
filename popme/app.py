@@ -25,7 +25,7 @@ import pystray
 import webview
 
 from popme.fileio import atomic_write_text
-from popme import __version__, agenda, ask, briefing, calendars, cards, catalog, chrome, config, discovery, event_weather, mail, material, planner, character, update, weather
+from popme import __version__, agenda, ask, briefing, calendars, cards, catalog, chatter, chrome, config, discovery, event_weather, mail, material, planner, character, update, weather
 from popme.collectors import timetree
 from popme.failures import CHROME_CLOSED
 from popme.jobs import Jobs
@@ -269,62 +269,10 @@ class Api:
             time.sleep(0.5)
 
     def _chatter(self):
-        """상황에 맞는 멘트 종류를 가중치로 골라 한 줄 말한다."""
-        db = self._jobs.db
-        today_lines = briefing.today_character_lines(db)
-        items, _ = material.events_block(db, self._jobs.cfg)
-        today = [e for e in items if e["day"].startswith("오늘") and not e["holiday"]]
-        tomorrow = [e for e in items if e["day"].startswith("내일") and not e["holiday"]]
-        heads = self._headlines()  # get_briefing()을 부르면 일정·메일·카드 전부를 다시 만들었다 (제목만 필요)
-        options = [("cheer", 1, {})]
-        # 하루 한 번씩만 하는 특별 대사: 요일, 날씨, 공휴일, 월초 (가중치 높게 → 그날 앞쪽에 나옴)
+        """상황에 맞는 멘트 종류를 가중치로 골라 한 줄 말한다 (후보는 popme/chatter.py)."""
         d = datetime.now()
-        fresh = lambda cat: self._said_today.get(cat) != d.date()
-        wd = {0: "monday", 4: "friday", 5: "weekend", 6: "weekend"}.get(d.weekday())
-        if wd and fresh(wd):
-            options.append((wd, 3, {}))
-        w = weather.today(self._jobs.cfg)
-        wcat = weather.category(w)
-        if wcat and fresh("weather"):
-            options.append((wcat, 3, w))
-        if weather.air_bad(w) and fresh("air_bad"):  # 미세먼지는 날씨와 따로 하루 한 번
-            options.append(("air_bad", 4, {"grade": w["air"], "place": w["place"], "pm10": w["pm10"], "pm25": w["pm25"]}))
-        for e in items:
-            if e["holiday"] and e["day"][:2] in ("오늘", "내일"):
-                cat = "holiday_today" if e["day"].startswith("오늘") else "holiday_tomorrow"
-                if fresh(cat):
-                    options.append((cat, 4, {"name": e["title"]}))
-        if self._char.drowsy():  # 졸린 시간대엔 하품 대사도 가끔
-            options.append(("sleepy", 2, {}))
-        if d.day == 1 and fresh("month_start"):
-            options.append(("month_start", 4, {"month": d.month}))
-        # 장소가 있는 앞으로 3일 일정 → 그날 그곳 날씨 (일정마다 하루 한 번, 비·눈이면 더 자주 뽑힘)
-        try:
-            today_d, ups = event_weather.upcoming_with_weather(db, 3)
-        except Exception:
-            ups = []
-        for e in ups:
-            w, key = e.get("weather"), (e["id"], e["day"])
-            if not w or self._said_today.get(key) == d.date():
-                continue
-            icon, desc = weather.DESC[w["cat"]]
-            advice = self._char.advice.get(w["cat"].removeprefix("weather_"), "")
-            label = {0: "오늘", 1: "내일", 2: "모레"}.get((e["day"] - today_d).days) or agenda.day_label(e["day"], today_d)
-            kw = {"day": label, "title": e["title"], "place": w["place"], "place_eun": character.eun(w["place"]),
-                  "desc": desc, "min": w["min"], "max": w["max"], "rain": w["rain"], "advice": advice, "_key": key}
-            options.append(("event_weather", 5 if w["cat"] in ("weather_rain", "weather_snow") else 3, kw))
-            break
-        if today_lines:
-            options.append(("today", 3, {}))
-        if today:
-            e = random.choice(today)
-            options.append(("schedule_today", 2, {"title": e["title"], "n": len(today)}))
-        if tomorrow and datetime.now().hour >= 17:
-            options.append(("schedule_tomorrow", 1, {"title": tomorrow[0]["title"]}))
-        if heads:
-            options.append(("briefing_tease", 2, {"headline": character.plain(random.choice(heads)["html"])}))
-        if discovery.view.candidates(db, limit=1):
-            options.append(("discovery", 1, {}))
+        # 헤드라인만: get_briefing()을 부르면 일정·메일·카드 전부를 다시 만들었다
+        options, today_lines = chatter.options(self._jobs.db, self._jobs.cfg, self._char, self._said_today, d, self._headlines())
         cat, _, kw = random.choices(options, weights=[o[1] for o in options])[0]
         key = kw.pop("_key", None) if isinstance(kw, dict) else None
         text = self._char.today_line(today_lines) if cat == "today" else self._char.line(cat, **kw)
