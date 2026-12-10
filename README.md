@@ -94,7 +94,7 @@ cd popme
 ## 개발
 - 테스트: `python -m pip install --require-hashes -r requirements.lock` → `python -m pip install pytest` → `python -m pytest -q tests`
 - **패키지**: `requirements.txt`는 받아 주는 범위, `requirements.lock`은 실제로 깔리는 버전·hash입니다. 범위를 바꾸면 `requirements.txt` 맨 위의 명령으로 잠금 파일을 다시 만듭니다. CI가 받아 주는 Python(3.11~3.13) 전부와 실제 설치(`.github/e2e/install_test.ps1`)를 시험하고, `Audit`이 잠금 파일 취약점을 매주 검사합니다
-- **개인 정보 지킴이**: 개인 파일은 앱 폴더 밖(`%LOCALAPPDATA%\POPME`)에 있고, 그래도 실수로 섞이지 않게 두 겹으로 검사합니다 (`tools/check_private.py`)
+- **개인 정보 지킴이**: 개인 파일은 앱 폴더 밖(`%LOCALAPPDATA%\POPME`)에 있고 그래도 실수로 섞이지 않게 두 단계로 검사합니다 (`tools/check_private.py`)
   - 커밋 직전(pre-commit 훅): `python tools/check_private.py --install`로 한 번 설치
   - 푸시마다(GitHub Actions `CI`): 같은 검사 + 테스트 + 문법 검사
   - 막는 것: 개인 설정·캐릭터 파일, 이미지·DB·로그·zip, 개인 이메일, 개인 단어(목록은 공개하지 않음 — 로컬 `.private-words.txt` / Secret `PRIVATE_WORDS`)
