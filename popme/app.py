@@ -25,7 +25,7 @@ import pystray
 import webview
 
 from popme.fileio import atomic_write_text
-from popme import __version__, agenda, ask, briefing, calendars, cards, catalog, chatter, chrome, config, discovery, event_weather, mail, material, planner, character, update, weather
+from popme import __version__, agenda, ask, briefing, calendars, cards, catalog, chatter, chrome, config, discovery, event_weather, mail, material, placement, planner, character, update, weather
 from popme.collectors import timetree
 from popme.failures import CHROME_CLOSED
 from popme.jobs import Jobs
@@ -70,10 +70,33 @@ def _save_ui_state(**kw):
         pass
 
 
-def _work_area():
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wt.DWORD), ("rcMonitor", wt.RECT), ("rcWork", wt.RECT), ("dwFlags", wt.DWORD)]
+
+
+user32.MonitorFromPoint.argtypes = [wt.POINT, wt.DWORD]
+user32.MonitorFromPoint.restype = ctypes.c_void_p
+user32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.POINTER(_MONITORINFO)]
+
+
+def _work_area(point=None):
+    """작업 영역 (작업표시줄 제외) → (left, top, right, bottom). point(화면 좌표)를 주면 그 점이 있는 모니터,
+    어느 모니터에도 없으면 가장 가까운 모니터. 없으면 주 모니터.
+    예전엔 늘 주 모니터 것(SPI_GETWORKAREA)이라 둘째 모니터의 캐릭터 말풍선이 첫 모니터에 떴다."""
+    if point is not None:
+        mon = user32.MonitorFromPoint(wt.POINT(int(point[0]), int(point[1])), 2)  # MONITOR_DEFAULTTONEAREST
+        mi = _MONITORINFO(cbSize=ctypes.sizeof(_MONITORINFO))
+        if mon and user32.GetMonitorInfoW(mon, ctypes.byref(mi)):
+            r = mi.rcWork
+            return r.left, r.top, r.right, r.bottom
     r = wt.RECT()
-    user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0)  # SPI_GETWORKAREA (작업표시줄 제외)
-    return r
+    user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0)  # SPI_GETWORKAREA
+    return r.left, r.top, r.right, r.bottom
+
+
+def _on_screen(point):
+    """그 점이 지금 연결된 모니터 안에 있나 (모니터를 뽑으면 저장해 둔 자리가 화면 밖이 된다)."""
+    return bool(user32.MonitorFromPoint(wt.POINT(int(point[0]), int(point[1])), 0))  # MONITOR_DEFAULTTONULL
 
 
 def _hwnd(window):
@@ -122,8 +145,6 @@ class Api:
     def set_mode(self, mode):
         if mode in ("bubble", "panel"):
             self._unseen = False
-        if self._pet:  # 말하던 중이면 말풍선을 옆(창 열림) ↔ 위(창 닫힘)로 옮긴다
-            self._pet.set_side(mode != "pet")
         self._mode = mode
         self._apply()
         return mode
@@ -140,23 +161,23 @@ class Api:
         if self._mode == "pet":
             self._window.hide()
             self._pet.set_tail(None)
+            self._pet.set_side(False)
             return
         s = user32.GetDpiForWindow(self._hwnd) / 96
         w = int(SIZES[self._mode][0] * s)
         h = int(self._fit_h.get(self._mode, SIZES["panel"][1]) * s)
-        left, top, right, bottom = self._pet.rect()
-        px = right - left
-        # 캐릭터 머리 위로 띄우고, 그 사이를 캐릭터 창이 꼬리로 잇는다 (pet.set_tail)
-        work = _work_area()
-        head_x, head_y = int(right - px * 0.40), int(bottom - px * 0.80)
-        x = max(work.left, min(head_x + int(40 * s) - w, work.right - w))
-        y = max(work.top, head_y - int(16 * s) - h)
+        rect = self._pet.rect()
+        # 캐릭터가 있는 모니터 안에서 자리가 되는 쪽(위 → 아래 → 왼쪽 → 오른쪽)에 띄우고,
+        # 그 사이를 캐릭터 창이 꼬리로 잇는다 (placement.place, pet.set_tail)
+        work = _work_area(((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2))
+        p = placement.place((w, h), rect, work, s)
         self._window.evaluate_js(f"setMode('{self._mode}')")
-        user32.SetWindowPos(self._hwnd, HWND_TOPMOST, x, y, w, h, 0x0010)
+        user32.SetWindowPos(self._hwnd, HWND_TOPMOST, p.x, p.y, w, h, 0x0010)
         self._window.show()
-        tail_x = min(max(head_x - int(6 * s), x + int(30 * s)), x + w - int(30 * s))
-        self._pet.set_tail((tail_x, y + h), (255, 246, 222) if self._mode == "bubble" else (255, 251, 241),
-                           attached=self._hwnd)
+        self._pet.set_tail(p.base, (255, 246, 222) if self._mode == "bubble" else (255, 251, 241),
+                           attached=self._hwnd, tip=p.tip, side=p.side)
+        # 말하던 중이면 한 줄 말풍선을 옆으로 비킨다 — 창이 머리 위에 있을 때만 (다른 쪽이면 머리 위가 비어 있다)
+        self._pet.set_side(p.side == "above")
 
     def _on_pet_click(self):
         if self._mode == "pet":
@@ -174,10 +195,10 @@ class Api:
 
     def _pet_anchor(self, scale):
         saved = _load_ui_state().get("anchor")
-        if saved:
+        if saved and _on_screen((saved[0] - 10, saved[1] - 10)):  # 캐릭터 발치가 지금 화면에 있을 때만
             return tuple(saved)
         work = _work_area()
-        return work.right - int(8 * scale), work.bottom
+        return work[2] - int(8 * scale), work[3]
 
     def _behavior_loop(self):
         """캐릭터의 표정·멘트 (캐릭터 파일 규칙). 0.5초마다 상태를 보고 정한다."""

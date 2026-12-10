@@ -13,7 +13,7 @@ from ctypes import wintypes
 
 from PIL import Image, ImageChops, ImageDraw
 
-from popme import config
+from popme import config, placement
 
 log = logging.getLogger(__name__)
 FILES = {"idle": "pet", "busy": "pet_busy", "happy": "pet_happy", "alert": "pet_alert", "sleepy": "pet_sleepy"}
@@ -159,6 +159,7 @@ class PetWindow:
         self._bubble_rect = None  # 창 기준 말풍선 영역 (클릭 판정)
         self.ready = threading.Event()
         self._tail = None        # 큰 말풍선·패널로 잇는 꼬리의 밑변 중심 (화면 좌표)
+        self._tail_tip, self._tail_side = (0, 0), "above"  # 꼬리 끝(캐릭터 기준)·창의 방향 (set_tail이 정한다)
         self._attached = None    # 꼬리로 이어진 창(큰 말풍선·패널) — 끌 때 같이 옮긴다
         self._tail_cache = None
         self._rub = {"x": None, "dir": 0, "flips": []}  # 쓰다듬기(좌우 문지르기) 감지
@@ -204,12 +205,15 @@ class PetWindow:
             self._speech = {**sp, "bubble": Bubble(sp["bubble"].text, self.scale, tail="right" if side else "down", name=self.name),
                             "side": side, "moved": True}
 
-    def set_tail(self, base, fill=(255, 246, 222), attached=None):
-        """큰 말풍선·패널이 열렸을 때: 그 창 아래 가장자리(base, 화면 좌표)에서 머리까지 꼬리를 그린다.
+    def set_tail(self, base, fill=(255, 246, 222), attached=None, tip=None, side="above"):
+        """큰 말풍선·패널이 열렸을 때: 그 창 가장자리(base, 화면 좌표)에서 캐릭터까지 꼬리를 그린다.
+        side: 캐릭터에서 본 창의 방향 (popme/placement.py). tip: 꼬리 끝(화면 좌표) — 없으면 머리 왼쪽 위.
         attached: 그 창의 hwnd — 캐릭터를 끄는 동안 창도 같이 움직여서 꼬리가 늘어나지 않게 한다."""
-        if fill != getattr(self, "_tail_fill", None):
+        ax, ay = self._anchor
+        tip = (tip[0] - ax, tip[1] - ay) if tip else (-self.px * 0.40, -self.px * 0.80)  # 캐릭터 기준 (끌어도 그대로)
+        if (fill, tip, side) != (getattr(self, "_tail_fill", None), getattr(self, "_tail_tip", None), getattr(self, "_tail_side", None)):
             self._tail_cache = None
-        self._tail_fill = fill
+        self._tail_fill, self._tail_tip, self._tail_side = fill, tip, side
         self._tail = base
         self._attached = attached if base else None
         if base and self.hwnd:  # 꼬리가 패널 테두리를 덮도록 캐릭터 창을 맨 위로
@@ -221,12 +225,12 @@ class PetWindow:
         ax, ay = self._anchor
         s = self.scale
         bx, by = self._tail[0] - ax, self._tail[1] - ay
-        tx, ty = -self.px * 0.40, -self.px * 0.80
-        key = (bx, by, round(tx), round(ty))
+        tx, ty = self._tail_tip
+        key = (bx, by, round(tx), round(ty), self._tail_side)
         if self._tail_cache and self._tail_cache[0] == key:
             return self._tail_cache[1]
         hw, lw, k = 13 * s, max(2, 2.5 * s), 3
-        pts = [(bx - hw, by - 4 * s), (bx + hw, by - 4 * s), (tx, ty)]
+        pts = placement.tail_points((bx, by), self._tail_side, (tx, ty), hw, 4 * s)
         x0, y0 = int(min(p[0] for p in pts) - 4 * s), int(min(p[1] for p in pts) - 4 * s)
         x1, y1 = int(max(p[0] for p in pts) + 4 * s), int(max(p[1] for p in pts) + 4 * s)
         big = Image.new("RGBA", ((x1 - x0) * k, (y1 - y0) * k), (0, 0, 0, 0))
