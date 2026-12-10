@@ -47,6 +47,7 @@ g32.CreateCompatibleDC.argtypes = [wintypes.HDC]
 u32.GetDC.restype = wintypes.HDC
 u32.GetDC.argtypes = [wintypes.HWND]
 HWND_TOPMOST = wintypes.HWND(-1)
+SPEECH_TAIL = {"above": "down", "left": "right", "right": "left"}  # 한 줄 말풍선 자리 → 꼬리 방향 (popme/bubble.py)
 WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_TIMER = 0x2, 0x201, 0x202, 0x200, 0x113
 WM_RBUTTONUP = 0x205
 
@@ -187,13 +188,13 @@ class PetWindow:
         ax, ay = self._anchor
         return ax - self.px, ay - self.px, ax, ay
 
-    def say(self, text, secs=6.0, side=False):
+    def say(self, text, secs=6.0, side="above"):
         """한 줄 말풍선: 통! 튀어나와 한 글자씩 쓰고, secs초 머문 뒤 사라진다.
-        side=True면 왼쪽 옆에서 말한다 (위쪽에 패널·큰 말풍선이 열려 있을 때)."""
+        side: "above"(머리 위) | "left"·"right"(몸 옆 — 큰 말풍선·패널이 열려 있을 때 비키는 쪽, placement.speech_spot)."""
         from popme.bubble import Bubble
         if not self.ready.wait(10) or self.hidden:  # 창이 뜨기 전이면 잠깐 기다리고, 숨겨져 있으면 말 안 함
             return
-        b = Bubble(text, self.scale, tail="right" if side else "down", name=self.name)
+        b = Bubble(text, self.scale, tail=SPEECH_TAIL[side], name=self.name)
         typing = b.total / 28
         self._speech = {"bubble": b, "t0": time.time(), "end": time.time() + 0.2 + typing + secs, "side": side}
 
@@ -202,13 +203,16 @@ class PetWindow:
         from popme.bubble import Bubble
         sp = self._speech
         if sp and sp["side"] != side:
-            self._speech = {**sp, "bubble": Bubble(sp["bubble"].text, self.scale, tail="right" if side else "down", name=self.name),
+            self._speech = {**sp, "bubble": Bubble(sp["bubble"].text, self.scale, tail=SPEECH_TAIL[side], name=self.name),
                             "side": side, "moved": True}
 
     def set_tail(self, base, fill=(255, 246, 222), attached=None, tip=None, side="above"):
         """큰 말풍선·패널이 열렸을 때: 그 창 가장자리(base, 화면 좌표)에서 캐릭터까지 꼬리를 그린다.
         side: 캐릭터에서 본 창의 방향 (popme/placement.py). tip: 꼬리 끝(화면 좌표) — 없으면 머리 왼쪽 위.
         attached: 그 창의 hwnd — 캐릭터를 끄는 동안 창도 같이 움직여서 꼬리가 늘어나지 않게 한다."""
+        if not base:  # 창이 닫힘 — 캐릭터 창이 아직 안 떴어도 (켜자마자) 탈 없이
+            self._tail = self._attached = None
+            return
         ax, ay = self._anchor
         tip = (tip[0] - ax, tip[1] - ay) if tip else (-self.px * 0.40, -self.px * 0.80)  # 캐릭터 기준 (끌어도 그대로)
         if (fill, tip, side) != (getattr(self, "_tail_fill", None), getattr(self, "_tail_tip", None), getattr(self, "_tail_side", None)):
@@ -370,8 +374,9 @@ class PetWindow:
         if now > sp["end"]:  # 퇴장: 0.3초 페이드
             alpha = max(0.0, 1 - (now - sp["end"]) / 0.3)
             img.putalpha(img.getchannel("A").point(lambda v: int(v * alpha)))
-        # 꼬리 끝: 위 말풍선은 머리 왼쪽 위, 옆 말풍선은 몸 왼쪽 가운데
-        target = (-self.px * 0.86, -self.px * 0.45) if sp["side"] else (-self.px * 0.40, -self.px * 0.80)
+        # 꼬리 끝: 위 말풍선은 머리 왼쪽 위, 옆 말풍선은 몸 왼쪽·오른쪽 가운데
+        target = {"left": (-self.px * 0.86, -self.px * 0.45), "right": (-self.px * 0.14, -self.px * 0.45)}.get(
+            sp["side"], (-self.px * 0.40, -self.px * 0.80))
         return img, (int(target[0] - tip[0]), int(target[1] - tip[1]))
 
     def _render(self):

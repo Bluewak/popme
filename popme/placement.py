@@ -64,3 +64,14 @@ def tail_points(base, side, tip, hw, inset):
     if side == "left":       # 창이 왼쪽 — 밑변은 창 오른쪽 가장자리
         return [(bx - inset, by - hw), (bx - inset, by + hw), tip]
     return [(bx + inset, by - hw), (bx + inset, by + hw), tip]
+
+
+def speech_spot(window_side, pet, work, s):
+    """한 줄 말풍선을 어디서 말하나: "above"(머리 위) | "left"(몸 왼쪽 옆) | "right"(몸 오른쪽 옆).
+    window_side: 열려 있는 큰 말풍선·패널의 방향 (없으면 None). 머리 위 말풍선은 머리에서 왼쪽으로 뻗는다 —
+    창이 머리 위에 있으면 왼쪽 옆으로, 창이 왼쪽에 있으면 오른쪽 옆으로 비킨다 (자리가 없으면 머리 위 그대로)."""
+    if window_side == "above":
+        return "left"
+    if window_side == "left" and work[2] - pet[2] >= int(280 * s):  # 한 줄 말풍선 최대 너비(글 210 + 여백·꼬리)
+        return "right"
+    return "above"

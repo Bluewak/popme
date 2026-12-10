@@ -114,3 +114,44 @@ def test_saved_spot_on_an_unplugged_monitor_falls_back_to_the_corner(monkeypatch
     assert me._pet_anchor(1.5) == (2560 - 12, 1528)
     monkeypatch.setattr(app, "_on_screen", lambda pt: True)
     assert me._pet_anchor(1.5) == (4000, 900)
+
+
+@pytest.mark.parametrize("window_side, right, want", [
+    (None, 1400, "above"),      # 창이 없으면 머리 위
+    ("above", 1400, "left"),    # 창이 머리 위 → 몸 왼쪽 옆으로 비킨다 (예전 그대로)
+    ("below", 1400, "above"),
+    ("right", 1400, "above"),
+    ("left", 1400, "right"),    # 창이 왼쪽 → 오른쪽 옆으로 (머리 위 말풍선은 왼쪽으로 뻗어 창을 덮는다)
+    ("left", 2540, "above"),    # 오른쪽에 자리가 없으면 머리 위
+])
+def test_one_line_speech_keeps_off_the_open_window(window_side, right, want):
+    assert placement.speech_spot(window_side, pet(right, 800), MAIN, S) == want
+
+
+def test_speech_bubble_can_point_left():
+    """오른쪽 옆 말풍선: 꼬리가 왼쪽(캐릭터 쪽)으로 — 몸통은 꼬리 오른쪽에."""
+    from popme.bubble import Bubble
+    r, l = Bubble("안녕하세요", 1.0, tail="right"), Bubble("안녕하세요", 1.0, tail="left")
+    assert l.size == r.size and l.tip[0] < l.box[0] and r.tip[0] > r.box[2] and l.tip[1] == r.tip[1]
+    assert l.frame(99, 0.0).size == l.size
+
+
+def test_tail_can_be_cleared_before_the_character_window_is_up():
+    """켜자마자 창을 닫는 경로(set_tail(None))는 캐릭터 창이 뜨기 전에도 탈 없이."""
+    from popme.pet import PetWindow
+    p = PetWindow.__new__(PetWindow)
+    p._tail_cache, p.hwnd = None, None
+    p.set_tail(None)
+    assert p._tail is None and p._attached is None
+
+
+def test_real_character_size_never_covered_either():
+    """기본 캐릭터 크기(118 논리 px, 150% = 177px)로도 덮지 않는다."""
+    px = 177
+    for right in range(px, 2561, 149):
+        for bottom in range(px, 1529, 131):
+            r = (right - px, bottom - px, right, bottom)
+            m = int(px * 0.12)
+            for size in (BUBBLE, PANEL):
+                p = placement.place(size, r, MAIN, S)
+                assert not overlaps(win(p, size), (r[0] + m, r[1] + m, r[2] - m, r[3] - m)), (r, p)

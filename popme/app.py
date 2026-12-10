@@ -131,6 +131,7 @@ class Api:
         self._pet = None
         self._hwnd = None
         self._mode = "pet"
+        self._speech_spot = "above"  # 한 줄 말풍선 자리 (열린 창을 피해 _apply가 정한다)
         self._fit_h = {"bubble": SIZES["bubble"][1]}
         self._unseen = False
         self._happy_until = self._alert_until = self._pet_cool_until = 0.0
@@ -161,7 +162,8 @@ class Api:
         if self._mode == "pet":
             self._window.hide()
             self._pet.set_tail(None)
-            self._pet.set_side(False)
+            self._speech_spot = "above"
+            self._pet.set_side("above")
             return
         s = user32.GetDpiForWindow(self._hwnd) / 96
         w = int(SIZES[self._mode][0] * s)
@@ -176,8 +178,9 @@ class Api:
         self._window.show()
         self._pet.set_tail(p.base, (255, 246, 222) if self._mode == "bubble" else (255, 251, 241),
                            attached=self._hwnd, tip=p.tip, side=p.side)
-        # 말하던 중이면 한 줄 말풍선을 옆으로 비킨다 — 창이 머리 위에 있을 때만 (다른 쪽이면 머리 위가 비어 있다)
-        self._pet.set_side(p.side == "above")
+        # 한 줄 말풍선은 열린 창을 피해서 말한다 (말하던 중이면 지금 옮긴다)
+        self._speech_spot = placement.speech_spot(p.side, rect, work, s)
+        self._pet.set_side(self._speech_spot)
 
     def _on_pet_click(self):
         if self._mode == "pet":
@@ -313,7 +316,7 @@ class Api:
         """한 줄 말풍선 — 캐릭터 창이 직접 그린다 (꼬리·그림자·타이핑). 누르면 큰 말풍선으로."""
         log.info("%s: %s", self._char.name, text)
         if self._pet:
-            self._pet.say(text, self._char.beh["chatter_bubble_sec"], side=self._mode != "pet")
+            self._pet.say(text, self._char.beh["chatter_bubble_sec"], side=self._speech_spot)
 
     def _on_bubble_click(self):
         if time.time() < self._ask_bubble_until:  # "답 찾아왔어요" 말풍선 → 질문 탭
