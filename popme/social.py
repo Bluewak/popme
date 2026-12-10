@@ -48,7 +48,7 @@ def collect_x(ctx, cfg, db, notes, warnings, progress, fail):
         saver.flush()  # 새 글 없이 끝난 페이지의 계정 규모도
         sync_x_list(ctx, cfg, db, meta.get("name"), warnings, progress, fail)
         # 발굴은 이번에 연 계정만이 아니라 보는 계정 전체를 「이미 보는 계정」으로 (돌아가며 안 연 계정이 후보로 오르지 않게)
-        discovery.update(db, [a["handle"] for a in accounts.core_accounts(cfg, db)], cfg,
+        discovery.pool.update(db, [a["handle"] for a in accounts.core_accounts(cfg, db)], cfg,
                          seeds=accounts.seed_handles(cfg))
         calibrate(cfg, db)
         check_candidates("x", ctx, cfg, db, notes, warnings, progress)
@@ -95,7 +95,7 @@ def collect_threads(ctx, cfg, db, notes, warnings, progress, fail):
         saver = Saver(db, users)
         threads.collect(ctx, cfg, th_users, progress, since, users, on_batch=saver)
         saver.flush()  # 새 글 없이 끝난 페이지의 계정 규모도
-        discovery.update_threads(db, th_users, cfg)
+        discovery.pool.update_threads(db, th_users, cfg)
         check_candidates("threads", ctx, cfg, db, notes, warnings, progress)
     except NeedLogin as e:
         warnings.append(str(e))
@@ -119,8 +119,8 @@ def calibrate(cfg, db):
 def check_candidates(platform, ctx, cfg, db, notes, warnings, progress):
     """발굴 1·2단계: 팔로워 기준 → 필요한 후보만 프로필을 한 번 열어 (팔로워·)꾸준함 확인 → 승인 계정 점검."""
     try:
-        discovery.evaluate(db, cfg, platform)
-        todo = discovery.needs_check(db, cfg, platform)
+        discovery.checks.evaluate(db, cfg, platform)
+        todo = discovery.checks.needs_check(db, cfg, platform)
         if todo:
             users = {}
             collector = COLLECTORS[platform]
@@ -128,8 +128,8 @@ def check_candidates(platform, ctx, cfg, db, notes, warnings, progress):
             db.upsert_tweets(collector.check_profiles(ctx, names, progress, users))
             db.upsert_profiles(users.values())
             db.mark_checked(todo)
-            discovery.evaluate(db, cfg, platform)
-        discovery.review(db, cfg, platform)
+            discovery.checks.evaluate(db, cfg, platform)
+        discovery.checks.review(db, cfg, platform)
     except NeedLogin as e:
         warnings.append(str(e))
     except Exception as e:

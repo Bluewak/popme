@@ -1,4 +1,4 @@
-"""분야마다 「팔로워 몇 명이면 큰가」와 「그 분야 글인가」 (설계 4-9): 발굴(popme/discovery.py)이 관심사마다 이 기준으로 판정한다.
+"""분야마다 「팔로워 몇 명이면 큰가」와 「그 분야 글인가」 (설계 4-9): 발굴(popme/discovery/)이 관심사마다 이 기준으로 판정한다.
 
 다른 분야(AI)의 숫자를 빌리지 않는다. 그 분야의 유명 계정에서 출발해 거꾸로 타고 내려가며 그 분야 자체의 분포를 잰다 (사용자 결정):
   1) 출발: 그 분야 유명 계정 (새 분야는 채널 찾기 페르소나 + oEmbed 확인, 이미 쓰는 관심사는 그 관심사의 X 계정)
@@ -45,7 +45,7 @@ def _quantile(xs, q):
 
 
 def kind_of(p):
-    """계정 갈래 (discovery.kind_of와 같은 뜻): 공식 기업 인증 → company, 한국어 → ko, 나머지 → global."""
+    """계정 갈래 (discovery.common.kind_of와 같은 뜻): 공식 기업 인증 → company, 한국어 → ko, 나머지 → global."""
     if (p.get("verified") or "") == "Business":
         return "company"
     return "ko" if p.get("lang") == "ko" else "global"

@@ -79,7 +79,7 @@ MIGRATIONS = [
     "ALTER TABLE events ADD COLUMN recurrences TEXT DEFAULT '[]'",
     "ALTER TABLE events ADD COLUMN location TEXT",
     "ALTER TABLE briefings ADD COLUMN items TEXT",  # 카드 형식 브리핑 JSON (예전 글 형식은 NULL)
-    # 발굴 단계 (discovery.py): kind = company|global|ko|threads,
+    # 발굴 단계 (popme/discovery/): kind = company|global|ko|threads,
     # stage = pool(확인 대기)|watch(지켜보기)|fail|pass|gone(후보 풀에서 빠짐). 화면에는 pass만 보인다
     "ALTER TABLE candidates ADD COLUMN kind TEXT",
     "ALTER TABLE candidates ADD COLUMN stage TEXT DEFAULT 'pool'",
@@ -89,10 +89,10 @@ MIGRATIONS = [
     "CREATE INDEX IF NOT EXISTS profiles_org ON profiles(org COLLATE NOCASE)",
     "ALTER TABLE candidates ADD COLUMN fail_since TEXT",  # 승인 계정이 꾸준함 기준에 처음 못 미친 때
     "ALTER TABLE candidates ADD COLUMN interest TEXT",  # 어느 관심사 계정들의 반응으로 올라왔나 → 그 분야 기준으로 판정 (fieldscale)
-    # 브리핑 발굴 카드의 AI 판단 (discovery.remember_verdicts): 추천|비추천|보류, {title, body, date, link} JSON
+    # 브리핑 발굴 카드의 AI 판단 (discovery.ledger.remember_verdicts): 추천|비추천|보류, {title, body, date, link} JSON
     "ALTER TABLE candidates ADD COLUMN ai_verdict TEXT",
     "ALTER TABLE candidates ADD COLUMN ai_note TEXT",
-    # 발굴 장부 (discovery.ledger): used = 그 계정 글이 브리핑 카드에 쓰인 날 수 (실적 후보는 팔로워 기준 면제),
+    # 발굴 장부 (discovery.ledger.ledger): used = 그 계정 글이 브리핑 카드에 쓰인 날 수 (실적 후보는 팔로워 기준 면제),
     # added_at = 추가 버튼을 누른 때 (4주 수습 — 예전 행은 updated_at으로 대신), kept_at = 정리 추천에서 「그대로 두기」
     "ALTER TABLE candidates ADD COLUMN used INTEGER DEFAULT 0",
     "ALTER TABLE candidates ADD COLUMN added_at TEXT",

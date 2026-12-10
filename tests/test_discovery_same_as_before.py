@@ -13,7 +13,10 @@ from tests.test_discovery_stages import NOW, Maker, _added, ago, brief, post
 
 NAMES = ("update", "update_threads", "evaluate", "needs_check", "review", "remember_verdicts", "backfill_verdicts",
          "to_review", "account_ledger", "idle", "ledger", "settings", "candidates", "for_view")
-NEW = SimpleNamespace(**{n: getattr(discovery, n) for n in NAMES})
+WHERE = {"update": "pool", "update_threads": "pool", "evaluate": "checks", "needs_check": "checks", "review": "checks",
+         "to_review": "checks", "remember_verdicts": "ledger", "backfill_verdicts": "ledger", "account_ledger": "ledger",
+         "idle": "ledger", "ledger": "ledger", "settings": "common", "candidates": "view", "for_view": "view"}
+NEW = SimpleNamespace(**{n: getattr(getattr(discovery, WHERE[n]), n) for n in NAMES})
 OLD = SimpleNamespace(**{n: getattr(legacy_discovery, n) for n in NAMES})
 CORE = ["hwchase17", "sydneyrunkle", "simonw", "swyx"]
 ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")

@@ -29,7 +29,7 @@ def test_thresholds_from_the_fields_own_distribution():
     t = fieldscale.thresholds(small)
     assert t["ko"] == [fieldscale._round(fieldscale._quantile([p["followers"] for p in small], 0.9)),
                        fieldscale._round(fieldscale._quantile([p["followers"] for p in small], 0.75))]
-    assert t["ko"][0] < discovery.DEFAULTS["followers"]["ko"][0]  # 작은 분야는 그 분야 분포대로 (AI 1.5만이 아니라)
+    assert t["ko"][0] < discovery.common.DEFAULTS["followers"]["ko"][0]  # 작은 분야는 그 분야 분포대로 (AI 1.5만이 아니라)
     assert "global" not in t and "company" not in t  # 해외 계정이 없으면 해외 기준은 비워 둔다 (국내 분포를 빌리지 않음)
     assert fieldscale.thresholds(small[:5]) is None  # 표본이 모자라면 조사 중
     abroad = [{"followers": f, "kind": "global"} for f in (1000, 5000, 9000, 20000, 50000, 80000, 120000, 400000)]
@@ -82,7 +82,7 @@ def test_candidate_judged_by_its_field(monkeypatch, tmp_path):
         tweet(db, i, "koreal", "이번 주 청약 경쟁률과 전세 시장 정리", days=i * 3)
         tweet(db, 100 + i, "aifan", "이번 주 청약 경쟁률과 전세 시장 정리", days=i * 3)
     db.mark_checked(["koreal", "aifan"])
-    discovery.evaluate(db, {})
+    discovery.checks.evaluate(db, {})
     st = {r["handle"]: r for r in db.q("SELECT handle, stage, check_note FROM candidates")}
     assert st["koreal"]["stage"] == "pass" and "분야 글" in st["koreal"]["check_note"]  # 부동산 기준 2천이면 통과, 분야 낱말로 꾸준함
     assert st["aifan"]["stage"] == "fail" and "기준 15,000" in st["aifan"]["check_note"]  # 관심사를 모르면(AI 발굴) AI 기준
@@ -91,12 +91,12 @@ def test_candidate_judged_by_its_field(monkeypatch, tmp_path):
 
 def test_update_remembers_interest(monkeypatch, tmp_path):
     db = setup(tmp_path)
-    monkeypatch.setattr(discovery, "_interest_of", lambda cfg: {"core1": "invest-real-estate", "core2": "invest-real-estate"})
+    monkeypatch.setattr(discovery.pool, "_interest_of", lambda cfg: {"core1": "invest-real-estate", "core2": "invest-real-estate"})
     for n, (a, org) in enumerate((("core1", "A사"), ("core2", "B사"))):
         db.upsert_profiles([{"platform": "x", "handle": a, "name": a, "followers": 1000, "org": org}])
         db.upsert_tweets([{"id": f"r{n}", "author": a, "created_at": NOW.isoformat(), "kind": "retweet", "ref_author": "koreal",
                            "text": "x", "likes": 0, "via": "user:x", "platform": "x"}])
-    discovery.update(db, ["core1", "core2"], {})
+    discovery.pool.update(db, ["core1", "core2"], {})
     assert db.q("SELECT interest FROM candidates WHERE handle='koreal'")[0]["interest"] == "invest-real-estate"
 
 
