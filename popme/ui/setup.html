@@ -753,7 +753,7 @@ function watchClipboard(kind, stepName, onFound, keep = false) {
 
 // 「AI한테 해결 요청하기」: 채팅처럼 내 질문(오른쪽)과 답(왼쪽)이 쌓이고, 길어지면 대화 칸 안에서 스크롤한다.
 // 자주 막히는 곳은 누르면 정해진 답(D.help[key].faq), 목록에 없는 상황은 적어 보내면 AI가 — 이 단계 안내 안에서만,
-// 앞 대화를 맥락으로 받아 답한다 (setup_window.ask_help). 대화는 단계(key)별로 남는다
+// 앞 대화를 맥락으로 받아 답한다 (setup_checks.ask_help). 대화는 단계(key)별로 남는다
 const helps = {}, chats = {};  // chats: key → [{who: "me"|"ai", text | html, from, err, wait}]
 function mountHelp(box, keyFn) {
   const toggle = el("a", { className: "help-toggle", textContent: "AI한테 해결 요청하기" });
@@ -939,7 +939,7 @@ async function mailCheck(first) {  // 반환: 연결됐나
   return r.ok;
 }
 
-// 로그인: 사이트별 「로그인 열기」 → 전용 Chrome에서 사용자가 직접 로그인 → 3초마다 확인해 ✓ (setup_window.login_status)
+// 로그인: 사이트별 「로그인 열기」 → 전용 Chrome에서 사용자가 직접 로그인 → 3초마다 확인해 ✓ (setup_checks.login_status)
 let loginPoll = null;
 const login = {};  // site → true/false/null, chrome: 전용 Chrome이 켜져 있나
 const loginSites = () => ["x", "threads", ...(calMode() === "timetree" ? ["timetree"] : [])];
