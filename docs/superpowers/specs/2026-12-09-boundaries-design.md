@@ -141,8 +141,8 @@ X보다 먼저 같은 Chrome 연결을 쓰는 단계라 이번 PR의 위험을 �
 
 | 새 자리 | 하는 일 | 옮겨 오는 것 |
 |---|---|---|
-| `popme/setup_checks.py` | 연결 확인 (화면 없이 돌 수 있는 것) | 메일(`host_from_mx`, `guess_mail_host`, `saved_mail_password`, `_mail_login_error`, `check_mail`, `mail_supported`), 캘린더(`check_ics`, `_check_url`, `check_caldav`), AI(`_llm_cfg`, `ai_status`, `ai_test`, `_console`, `open_ai_setup`, `ask_help`, `_plain`, `HELP_TURNS`), 로그인(`_chrome_port`, `login_status`, `open_login`, `chrome_found`), 지명(`geocode_place`) |
-| `popme/setup_config.py` | 지금 값 읽기 · 고른 값 검사 · config.toml 쓰기 | `current`, `characters`, `image_uri`, `saved_password`, `charmaker_tones`, `interest_choices`, `validate`, `validate_interests`, `taste_of`, `apply_interests`, `save_interest_choices`, `apply`, `write`, `request_first_briefing` |
+| `popme/setup_checks.py` | 연결 확인 (화면 없이 돌 수 있는 것) | 메일(`host_from_mx`, `guess_mail_host`, `saved_mail_password`, `_mail_login_error`, `check_mail`), 캘린더(`check_ics`, `check_caldav`), AI(`_llm_cfg`, `ai_status`, `ai_test`, `_console`, `open_ai_setup`, `ask_help`, `_plain`, `HELP_TURNS`), 로그인(`_chrome_port`, `login_status`, `open_login`, `chrome_found`), 지명(`geocode_place`) |
+| `popme/setup_config.py` | 지금 값 읽기 · 고른 값 검사 · config.toml 쓰기 | `current`, `characters`, `image_uri`, `saved_password`, `charmaker_tones`, `mail_supported`, `_check_url`→`check_url` (값 검사가 쓰고 연결 확인도 쓴다 — setup_checks → setup_config 한 방향이 되게, 구현 때 옮김), `interest_choices`, `validate`, `validate_interests`, `taste_of`, `apply_interests`, `save_interest_choices`, `apply`, `write`, `request_first_briefing` |
 | `popme/setup_window.py` | 창과 명령줄 | `Api`(JS 연결), `main`, `UI`, `python -m popme.setup_window check-ics …` 등 명령 (AI 안내가 이 명령을 쓰므로 자리 그대로) |
 
 - 옛 이름 다시 내보내기(`base_text`, `set_value`, `setup_data`의 표들, `_clipboard`, `take_clipboard` — `# noqa: F401 (예전 이름)`)를 없앤다. 테스트는 `tomledit`·`setup_data`·`winclip`을 직접 본다.
@@ -151,7 +151,7 @@ X보다 먼저 같은 Chrome 연결을 쓰는 단계라 이번 PR의 위험을 �
 `Api`의 메서드 대부분은 창·트레이·캐릭터 창·스레드 상태(`self._pet`, `self._mode`, `self._tray` 등)를 함께 만진다. 이것을 클래스 여럿으로
 나누면 서로의 상태를 `self.app._x`로 다시 부르게 되어 결합은 그대로이고 코드만 늘어난다. 그래서 상태 없이 계산만 하는 부분을 빼낸다.
 - `popme/chatter.py`: 잡담 고르기 — 지금 `_chatter`가 DB·날씨·일정·헤드라인을 보고 만드는 (대사 종류, 가중치, 값) 목록을 순수 함수
-  `options(db, cfg, char, said_today, now, headlines) -> list` 로. `Api._chatter`는 이 목록에서 하나 뽑아 말하는 것만 남는다.
+  `options(db, cfg, char, said_today, now, headlines) -> (후보 목록, 오늘 멘트)` 로. `Api._chatter`는 이 목록에서 하나 뽑아 말하는 것만 남는다.
 - 표정 고르기는 빼지 않았다 (구현 때 정함): 행동 루프 안 지역 상태 여덟 개와 얽힌 15줄이라 고정 테스트 없이 빼면 오히려 위험하다.
 - 나머지(창 위치·모드, 알림, 시작 배선)는 `app.py`에 둔다. 창·트레이 없이는 시험할 수 없는 코드라 옮겨도 검증이 안 되고, 얻는 것도 없다.
 

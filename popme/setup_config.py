@@ -1,6 +1,5 @@
 """설정 창의 값: 지금 config.toml·캐릭터 파일에서 읽기, 고른 값 검사, config.toml에 쓰기 (주석·다른 설정은 그대로)."""
 import base64
-import logging
 import re
 import sys
 import tomllib
@@ -10,7 +9,6 @@ from popme.collectors import caldav
 from popme.setup_data import AIS, CALENDAR_APPS, HELP, LOGIN_SITES, MAIL_DOMAINS, SOURCES
 from popme.tomledit import set_value
 
-log = logging.getLogger(__name__)
 
 
 def characters():
