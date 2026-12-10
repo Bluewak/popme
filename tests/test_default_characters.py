@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 
 from popme import character, charmaker as cm, config, pet
-from popme import setup_window as sw
+from popme import setup_config
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = sorted(p.name for p in config.DEFAULTS_DIR.glob("character*.example.toml"))
@@ -44,7 +44,7 @@ def test_setup_cards_show_intro_and_image(tmp_path, monkeypatch):
     Image.new("RGBA", (10, 10)).save(tmp_path / "characters" / "tori" / "pet.png")
     (tmp_path / "a.toml").write_text('[persona]\nname = "토리"\nintro = "소개"\nimages = "characters/tori"\n', encoding="utf-8")
     (tmp_path / "b.toml").write_text('[persona]\nname = "나"\n', encoding="utf-8")  # 이미지 없음 → 카드에 그림 없이
-    cards = sw.characters()
+    cards = setup_config.characters()
     assert [(c["file"], c["name"], c["intro"]) for c in cards] == [("a.toml", "토리", "소개"), ("b.toml", "나", "")]
     assert cards[0]["image"].startswith("data:image/png;base64,") and cards[1]["image"] == ""
 

@@ -328,8 +328,8 @@ def test_find_feed_uses_link_tag_then_paths(monkeypatch):
 
 def test_wizard_save_writes_interests_picks_and_custom(monkeypatch):
     """마법사 「관심사」 단계 → 저장: 새 관심사 파일, 고른 관심사(새 id 포함), 미리 만든 관심사에서 고친 칸만."""
-    from popme import setup_window as sw
-    monkeypatch.setattr(sw, "geocode_place", lambda name: {"name": name, "lat": 37.5, "lon": 127.0})
+    from popme import setup_checks, setup_window as sw
+    monkeypatch.setattr(setup_checks, "geocode_place", lambda name: {"name": name, "lat": 37.5, "lon": 127.0})
     ch = {"provider": "claude", "plan": "", "tools": "Claude Code", "source": "timetree", "ics": [], "briefing_after": "09:00",
           "character": "", "use_windows_location": True, "place": "", "mail": None,
           "interests": {"chosen": ["ai-coding", "없는-관심사"],
@@ -453,8 +453,8 @@ def test_questions_reuses_headlines_from_screen(monkeypatch):
 
 def test_interests_only_window_saves_just_interests():
     """브리핑 탭에서 「관심사」만 연 창의 저장: 고른 관심사·고친 칸만 쓰고 다른 설정은 그대로."""
-    from popme import setup_window as sw
-    sw.write(sw.base_text())  # 예시 설정으로 config.toml을 만들어 두고
+    from popme import setup_config, setup_window as sw, tomledit
+    setup_config.write(tomledit.base_text())  # 예시 설정으로 config.toml을 만들어 두고
     before = tomllib.loads(config.CONFIG_PATH.read_text(encoding="utf-8"))
     api = sw.Api({"start": "edit", "pid": "ai-coding"})
     assert api.get()["mode"] == {"start": "edit", "pid": "ai-coding"}
@@ -507,12 +507,12 @@ def test_chosen_tool_turns_on_its_feeds_and_company_but_keeps_others():
 
 
 def test_preset_view_and_save_uses():
-    from popme import setup_window as sw
+    from popme import setup_config, setup_window as sw, tomledit
     cfg = {**news(interests=["ai-coding"]), "user": {"tools": "Claude Code"}}
     view = interests.preset_view("ai-coding", cfg)
     assert view["target"]["text"] == "쓰는 코딩 도구는?"
     assert [o["label"] for o in view["target"]["options"] if o["on"]] == ["Claude Code"]
-    sw.write(sw.base_text())
+    setup_config.write(tomledit.base_text())
     r = sw.Api({"start": "edit", "pid": "ai-coding"}).save_interests(
         {"chosen": ["ai-coding"], "picks": {"ai-coding": {"uses": ["Claude Code", "Codex", "Zed"]}}, "customs": []})
     assert r == {"ok": True}
@@ -544,11 +544,11 @@ def test_pack_subs_filter_feeds_people_and_scope():
 
 
 def test_pack_view_and_save_subs():
-    from popme import setup_window as sw
+    from popme import setup_config, setup_window as sw, tomledit
     view = interests.preset_view("sports-soccer", news(interests=["sports-soccer"]))
     assert [s["label"] for s in view["subs"] if s["on"]] == ["해외축구", "K리그", "국가대표", "여자축구"]
     assert "K리그" in view["target"]["options_by"]
-    sw.write(sw.base_text())
+    setup_config.write(tomledit.base_text())
     assert sw.Api({"start": "edit", "pid": "sports-soccer"}).save_interests(
         {"chosen": ["sports-soccer"], "picks": {"sports-soccer": {"subs": ["K리그"], "uses": ["전북 현대"]}}, "customs": []})["ok"]
     saved = config.load()

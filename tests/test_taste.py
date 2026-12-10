@@ -3,7 +3,7 @@ import json
 import tomllib
 
 from popme import briefing, catalog, interests, persona, taste
-from popme import setup_window as sw
+from popme import setup_config, tomledit
 
 HEADS = [{"title": f"헤드라인 {i}", "group": "분야", "published": ""} for i in range(12)]
 DOMAIN = {"id": "sports-soccer", "persona": {"name": "가명"}, "categories": [{"name": n, "desc": ""} for n in ("경기", "이적", "부상", "행정")]}
@@ -162,11 +162,11 @@ def test_brief_line():
 
 
 def test_pack_taste_saved_to_picks_and_used_in_brief(monkeypatch):
-    it = sw.validate_interests({"chosen": ["sports-soccer"], "customs": [],
+    it = setup_config.validate_interests({"chosen": ["sports-soccer"], "customs": [],
                                 "picks": {"sports-soccer": {"scope": "kr", "taste": {"summary": "이적 먼저", "likes": ["이적·계약"], "less": "x"}}}})
     pk = it["interests"]["picks"]["sports-soccer"]
     assert pk == {"scope": "kr", "taste": "이적 먼저", "likes": ["이적·계약"], "less": []}
-    text = sw.apply_interests(sw.base_text(), ["sports-soccer"], it["interests"]["picks"])  # conftest: 내 config 대신 example
+    text = setup_config.apply_interests(tomledit.base_text(), ["sports-soccer"], it["interests"]["picks"])  # conftest: 내 config 대신 example
     cfg = tomllib.loads(text)
     p = next(x for x in catalog.profiles() if x["id"] == "sports-soccer")
     assert catalog.scope(cfg, p) == "kr"  # ②에서 고른 범위가 세부보다 먼저

@@ -4,7 +4,7 @@ import tomllib
 import pytest
 from PIL import Image
 
-from popme import character, config, setup_window as sw, vault
+from popme import character, config, setup_checks, setup_config, tomledit, vault
 
 OLD_CONFIG = '''[character]
 file = "mine.toml"
@@ -90,17 +90,17 @@ def test_password_stays_when_vault_refuses(monkeypatch):
 
 
 def test_saving_setup_stores_password_outside_the_file():
-    text = sw.apply(sw.base_text(), {**sw.validate({"provider": "claude", "plan": "", "tools": "", "briefing_after": "09:00",
+    text = setup_config.apply(tomledit.base_text(), {**setup_config.validate({"provider": "claude", "plan": "", "tools": "", "briefing_after": "09:00",
                                                     "source": "none", "ics": [], "use_windows_location": True, "mail": None,
                                                     "character": "character.example.toml"}),
                                      "mail": {"enabled": True, "host": "imap.gmail.com", "user": "me@example.com",
                                               "password": "fromwizard", "quiet_hours": ""}})
-    sw.write(text)
+    setup_config.write(text)
     assert "fromwizard" not in config.CONFIG_PATH.read_text(encoding="utf-8")
     assert vault.saved["mail"] == "fromwizard"
-    assert sw.current()["mail"]["has_password"]
-    assert sw.saved_mail_password("imap.gmail.com", "me@example.com") == "fromwizard"
-    assert sw.saved_mail_password("imap.gmail.com", "other@example.com") == ""  # 다른 계정에 쓰지 않는다
+    assert setup_config.current()["mail"]["has_password"]
+    assert setup_checks.saved_mail_password("imap.gmail.com", "me@example.com") == "fromwizard"
+    assert setup_checks.saved_mail_password("imap.gmail.com", "other@example.com") == ""  # 다른 계정에 쓰지 않는다
 
 
 def test_my_character_wins_over_default_and_custom_file_found(monkeypatch):
@@ -121,7 +121,7 @@ def test_image_folders():
 def test_setup_shows_my_image_as_data_uri():
     Image.new("RGBA", (4, 4)).save(config.ASSETS_DIR / "pet.png")
     (config.DATA_DIR / "mine.toml").write_text('[persona]\nname = "나"\n', encoding="utf-8")
-    cards = {c["file"]: c for c in sw.characters()}
+    cards = {c["file"]: c for c in setup_config.characters()}
     assert cards["mine.toml"]["image"].startswith("data:image/png;base64,")
-    assert sw.current()["pet_image"].startswith("data:image/png;base64,")
+    assert setup_config.current()["pet_image"].startswith("data:image/png;base64,")
     assert set(cards) >= {"character.example.toml", "character.muk.example.toml", "character.tori.example.toml"}
