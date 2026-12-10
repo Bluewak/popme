@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<!-- README 맨 위 배너. 만드는 법: python docs/readme/make_banner.py  (전용 폰트·기본 캐릭터 그림을 그대로 쓴다) -->
+<style>
+  @font-face { font-family: "Jua"; src: url("FONT_URL") format("truetype"); }
+  :root {
+    --wall: #d9efe9; --wall-deep: #b9dfd6; --desk: #f2cf8f; --desk-edge: #d6a352;
+    --ink: #3b2219; --paper: #fffdf6; --orange: #f58a1f; --ok: #3f9e6e; --warn: #d79a1e; --err: #d65151;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1280px; height: 420px; overflow: hidden; }
+  body { font-family: "Jua", "Malgun Gothic", sans-serif; color: var(--ink); position: relative;
+         background: radial-gradient(900px 420px at 62% 30%, #eaf8f3 0%, var(--wall) 55%, var(--wall-deep) 100%); }
+
+  /* 벽의 은은한 점무늬 */
+  .dots { position: absolute; inset: 0; opacity: .5;
+          background-image: radial-gradient(#a9d6cb 1.6px, transparent 1.7px); background-size: 26px 26px; }
+
+  /* 책상 */
+  .desk { position: absolute; left: 0; right: 0; bottom: 0; height: 84px; background: var(--desk);
+          border-top: 6px solid var(--desk-edge); }
+  .desk::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 14px; background: rgba(255,255,255,.28); }
+
+  /* 제목 */
+  .title { position: absolute; left: 56px; top: 26px; }
+  .title h1 { font-size: 82px; line-height: 1; font-weight: 400; letter-spacing: 1px; color: var(--ink);
+              text-shadow: 0 5px 0 rgba(255,255,255,.75); }
+  .title p { margin-top: 8px; font-size: 25px; line-height: 1.35; color: #5a3b2c; }
+  .title p b { font-weight: 400; color: #c9601a; }
+
+  /* 웹 출처 쪽지 */
+  .chip { position: absolute; padding: 9px 16px 8px 13px; background: var(--paper); border: 3px solid var(--ink);
+          border-radius: 14px; font-size: 22px; line-height: 1; white-space: nowrap;
+          box-shadow: 4px 5px 0 rgba(59,34,25,.16); display: flex; align-items: center; gap: 8px; }
+  .chip i { width: 13px; height: 13px; border-radius: 50%; border: 2.5px solid var(--ink); background: var(--c); display: inline-block; }
+
+  /* 쇽샥 */
+  svg.flow { position: absolute; left: 0; top: 0; width: 1280px; height: 420px; }
+  .swoosh { position: absolute; font-size: 40px; color: var(--orange); transform: rotate(-9deg);
+            text-shadow: 3px 3px 0 var(--paper), -2px -2px 0 var(--paper), 2px -2px 0 var(--paper), -2px 2px 0 var(--paper); }
+
+  /* 캐릭터 */
+  .pet { position: absolute; width: 160px; height: 173px; }
+  .shadow { position: absolute; height: 16px; border-radius: 50%; background: rgba(120,78,22,.28); }
+
+  /* 명패 */
+  .plate { position: absolute; left: 592px; bottom: 22px; padding: 7px 16px 5px; background: #7a4a1c; color: #ffe9bd;
+           font-size: 19px; border-radius: 6px 6px 3px 3px; border-bottom: 5px solid #532f0f; }
+
+  /* 브리핑 카드 */
+  .brief { position: absolute; left: 852px; top: 30px; width: 292px; padding: 15px 18px 15px; background: var(--paper);
+           border: 3.5px solid var(--ink); border-radius: 20px; box-shadow: 7px 8px 0 rgba(59,34,25,.18); transform: rotate(2.2deg); }
+  .brief::after { content: ""; position: absolute; right: 40px; bottom: -19px; width: 30px; height: 30px; background: var(--paper);
+                  border-right: 3.5px solid var(--ink); border-bottom: 3.5px solid var(--ink); transform: rotate(45deg); }
+  .brief h2 { font-size: 25px; font-weight: 400; display: flex; justify-content: space-between; align-items: baseline; }
+  .brief h2 span { font-size: 18px; color: #9a7b63; }
+  .row { margin-top: 9px; display: flex; align-items: center; gap: 9px; font-size: 19px; white-space: nowrap; }
+  .tag { flex: none; padding: 5px 9px 3px; border-radius: 9px; color: #fff; font-size: 15px; background: var(--t); }
+</style>
+</head>
+<body>
+  <div class="dots"></div>
+
+  <div class="title">
+    <h1>POPME</h1>
+    <p>웹에서 <b>쇽샥</b> 모아 와서<br>아침마다 건네는 브리핑 비서</p>
+  </div>
+
+  <!-- 웹에서 날아오는 쪽지들 → 노트북 → 브리핑 -->
+  <svg class="flow" viewBox="0 0 1280 420" fill="none">
+    <g stroke="#f58a1f" stroke-width="4" stroke-linecap="round" stroke-dasharray="3 13">
+      <path d="M492 222 C 530 226, 556 248, 580 276"/>
+      <path d="M476 300 C 510 304, 540 302, 566 296"/>
+    </g>
+    <g stroke="#f58a1f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M800 186 C 806 150, 822 128, 846 116"/>
+      <path d="M828 108 l19 7 l-9 18"/>
+    </g>
+  </svg>
+
+  <div class="chip" style="--c:#8f6bd9; left:96px;  top:212px; transform:rotate(4deg)"><i></i>Threads</div>
+  <div class="chip" style="--c:#d65151; left:252px; top:216px; transform:rotate(-5deg)"><i></i>유튜브</div>
+  <div class="chip" style="--c:#d79a1e; left:392px; top:198px; transform:rotate(7deg)"><i></i>메일</div>
+  <div class="chip" style="--c:#3b2219; left:54px;  top:274px; transform:rotate(-6deg)"><i></i>X</div>
+  <div class="chip" style="--c:#f58a1f; left:136px; top:278px; transform:rotate(5deg)"><i></i>RSS</div>
+  <div class="chip" style="--c:#3f9e6e; left:246px; top:274px; transform:rotate(-4deg)"><i></i>뉴스</div>
+  <div class="chip" style="--c:#3f8fd6; left:352px; top:276px; transform:rotate(5deg)"><i></i>캘린더</div>
+
+  <div class="swoosh" style="left:520px; top:108px">쇽샥!</div>
+
+  <div class="desk"></div>
+
+  <div class="shadow" style="left:518px; bottom:66px; width:124px"></div>
+  <img class="pet" style="left:500px; bottom:70px" src="CHAR/poppy/pet_busy.png" alt="">
+  <div class="shadow" style="left:668px; bottom:66px; width:128px"></div>
+  <img class="pet" style="left:650px; bottom:70px" src="CHAR/tori/pet_busy.png" alt="">
+  <div class="plate">브리핑 비서</div>
+
+  <div class="brief">
+    <h2>아침 브리핑 <span>09:00</span></h2>
+    <div class="row"><span class="tag" style="--t:var(--ok)">확인됨</span>새 버전 나옴, 업데이트하기</div>
+    <div class="row"><span class="tag" style="--t:var(--err)">긴급</span>무료 크레딧 오늘까지</div>
+    <div class="row"><span class="tag" style="--t:var(--warn)">미확인</span>다음 주 발표라는 소문</div>
+  </div>
+  <div class="shadow" style="left:1126px; bottom:66px; width:124px"></div>
+  <img class="pet" style="left:1108px; bottom:70px" src="CHAR/muk/pet_happy.png" alt="">
+</body>
+</html>

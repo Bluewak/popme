@@ -35,7 +35,8 @@ BLOCKED_FILES = [
 ALLOWED_TOML = {"pyproject.toml"}
 # 앱이 챙기는 소식 출처·관심사 목록 (개인 설정 아님 — 내용의 개인 단어 검사는 그대로 한다)
 ALLOWED_TOML_PATHS = ["popme/defaults/*.toml", "popme/feeds.toml", "popme/profiles/*.toml", "popme/taxonomy.toml", "popme/personas/*.toml"]
-ALLOWED_IMAGES = ["popme/defaults/characters/*/pet*.png"]  # 공개해도 되는 이미지 (직접 만든 기본 캐릭터 그림)
+# 공개해도 되는 이미지: 직접 만든 기본 캐릭터 그림, 그 그림으로 만든 README 배너 (docs/readme/make_banner.py)
+ALLOWED_IMAGES = ["popme/defaults/characters/*/pet*.png", "docs/readme/banner.png"]
 SKIP_CONTENT = {".gitignore"}  # 올리지 않을 파일 이름을 적는 곳이라 단어 검사에서 뺀다
 TEXT_EXT = {".py", ".md", ".toml", ".html", ".ps1", ".txt", ".json", ".yml", ".yaml", ".js", ".css", ".cfg", ".lock", ""}
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
