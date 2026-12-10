@@ -45,7 +45,6 @@ def split(handle, platform):
     return handle.split("/", 1)[1] if platform == "threads" else handle
 
 
-# ---------------- 0단계: 후보 풀 ----------------
 def kind_of(db, handle, platform, korean=False):
     if platform == "threads":
         return "threads"

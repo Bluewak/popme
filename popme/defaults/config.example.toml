@@ -53,7 +53,7 @@ scrolls_per_page = 3
 searches = []
 tags = ["AI Threads", "Tech Threads", "AI", "인공지능AI", "AGI", "OpenAI", "Claude", "클로드코드", "코덱스", "바이브코딩", "MCP"]
 
-# 발굴 기준 (전부 생략 가능, 아래가 기본값). 자세한 단계 설명은 popme/discovery.py 맨 위
+# 발굴 기준 (전부 생략 가능, 아래가 기본값). 자세한 단계 설명은 popme/discovery/__init__.py 맨 위
 # 1단계 인기: 카테고리별 팔로워 [통과, 지켜보기] — 시장 크기가 달라 기준이 다르다
 # 2단계 꾸준함: 국내 X·Threads만 (세계 기업·개인은 가끔 올려도 파급력이 커서 면제)
 [discovery]

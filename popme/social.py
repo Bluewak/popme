@@ -49,7 +49,7 @@ def collect_x(ctx, cfg, db, notes, warnings, progress, fail):
         sync_x_list(ctx, cfg, db, meta.get("name"), warnings, progress, fail)
         # 발굴은 이번에 연 계정만이 아니라 보는 계정 전체를 「이미 보는 계정」으로 (돌아가며 안 연 계정이 후보로 오르지 않게)
         discovery.pool.update(db, [a["handle"] for a in accounts.core_accounts(cfg, db)], cfg,
-                         seeds=accounts.seed_handles(cfg))
+                              seeds=accounts.seed_handles(cfg))
         calibrate(cfg, db)
         check_candidates("x", ctx, cfg, db, notes, warnings, progress)
     except NeedLogin as e:
